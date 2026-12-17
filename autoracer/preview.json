@@ -1,0 +1,33 @@
+{
+  "schema": 1, "synthetic": true,
+  "request": {
+    "environment": "offline", "purpose": "preview",
+    "vehicle": "rc-01", "map": "hill", "course": "hill-loop",
+    "direction": "forward", "localization": "ndt_gnss_fusion",
+    "planner": "route", "avoidance": "off", "controller": "tracking", "profile": "low"
+  },
+  "vehicles": [
+    {"id":"rc-01","model":"RC","version":1,"reference":"rear_axle","calibration":"rc-test","firmware":"sim-a","sensors":["lidar","imu","speed","gnss","obstacles"],"capability_mps":6,"approved_mps":4,"adapter_mps":5},
+    {"id":"hooke-01","model":"Hooke2","version":1,"reference":"body","calibration":"hooke-test","firmware":"sim-b","sensors":["lidar","imu","speed","gnss","obstacles"],"capability_mps":9,"approved_mps":6,"adapter_mps":7}
+  ],
+  "maps": [
+    {"id":"hill","version":1,"frame":"geo","status":"published"},
+    {"id":"hall","version":1,"frame":"local","status":"published"}
+  ],
+  "courses": [
+    {"id":"hill-loop","version":1,"map":"hill","map_version":1,"direction":"forward","status":"published"},
+    {"id":"hall-loop","version":1,"map":"hall","map_version":1,"direction":"forward","status":"published"}
+  ],
+  "profiles": [
+    {"id":"low","version":1,"maximum_mps":3},
+    {"id":"high","version":1,"maximum_mps":4}
+  ],
+  "modules": [
+    {"id":"ndt_only","version":1,"role":"localization","needs":["lidar","imu","speed","manual_pose"],"output":"pose"},
+    {"id":"ndt_gnss_init","version":1,"role":"localization","needs":["lidar","imu","speed","gnss"],"output":"pose"},
+    {"id":"ndt_gnss_fusion","version":1,"role":"localization","needs":["lidar","imu","speed","gnss"],"output":"pose"},
+    {"id":"route","version":1,"role":"planner","needs":["pose","course"],"output":"reference"},
+    {"id":"local","version":1,"role":"avoidance","needs":["reference","pose","obstacles"],"output":"candidate"},
+    {"id":"tracking","version":1,"role":"controller","needs":["pose","speed","trajectory"],"output":"request","limit_mps":5}
+  ]
+}

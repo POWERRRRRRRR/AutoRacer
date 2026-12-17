@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoRacer · 实验台</title>
+<link rel="stylesheet" href="studio.css">
+<header><nav><b><svg viewBox="0 0 48 30" width="42" height="26" aria-hidden="true"><path fill="#5ce4ba" d="M0 29 17 1h10L10 29zm16 0L33 1l15 28h-11l-5-10-6 10z"/></svg>AutoRacer</b>
+<button id="homeTab" class="selected">总览</button><button id="routesTab">车辆方案</button>
+<button id="simTab">天门山</button><button id="runsTab">离线实验</button><button id="previewTab">合同样例</button>
+<span class="mode">● 离线 · 无执行权</span></nav></header>
+<main>
+<div id="alert" role="alert" hidden></div>
+<section id="home">
+<small>WORKSPACE</small><h1>AutoRacer 工作台</h1>
+<p id="sourceInfo">读取本仓版本与安装信息…</p>
+<div class="split" id="platforms"></div>
+<div class="split">
+<article><h2>天门山 · CarMaker</h2><div id="simInventory"></div>
+<button id="openSim" class="primary">查看仿真</button></article>
+<article><h2>回放与研究</h2><div id="runInventory"></div>
+<button id="openRuns" class="primary">选择离线实验</button></article>
+</div>
+<p class="note">现场操作仅在本机终端提供。运行 <code>./AutoRacer</code> 后选择现场操作。安装清单只说明文件存在，未核实设备或行驶授权。</p>
+</section>
+<section id="routes" hidden>
+<small>CHASSIS &nbsp; / &nbsp; ROUTES</small><h1>换车核查</h1>
+<p>只读本机产品目录。根据路线曲率和车辆模型估算转角，不启动 ROS 或车辆。几何可行仅覆盖转角一项。</p>
+<article class="line"><label>本机地图与路线<select id="routePick"></select></label>
+<button id="screenRoute" class="primary">重新核查</button></article>
+<div class="split"><div class="stack">
+<article><h2>本次运行参数 · 离线复核</h2>
+<label>底盘<select id="planVehicle"><option value="rc">RC</option><option value="hooke2">Hooke2</option></select></label>
+<label>定位<select id="planLoc"></select></label>
+<label>避障<select id="planAvoid"><option value="off">关闭</option><option value="shadow">观察</option><option value="enabled">启用</option></select></label>
+<p id="assetNote"></p><p>按当前生效方案生成临时速度表和参数。不会接入设备、修改配置或授权行驶。</p>
+<button id="checkPlan" class="primary" disabled>生成并复核</button>
+<div id="planResult" aria-live="polite"></div>
+<details><summary>生成文件摘要与校验项</summary><pre id="planProof"></pre></details></article>
+<article><h2>路线与地图</h2><div id="routeInfo"></div></article>
+<article class="plot"><h2>路线示意 <small>红点为最大曲率位置</small></h2>
+<svg viewBox="0 0 560 250" id="routePlot" aria-label="本机路线形状"></svg></article></div>
+<div class="stack"><article><h2>RC</h2><div id="rcModel"></div></article>
+<article><h2>Hooke2</h2><div id="hooke2Model"></div></article>
+<article><h2>迁移限制</h2><div id="routeLimits"></div>
+<details><summary>版本与数据来源</summary><pre id="routeRaw"></pre></details></article>
+</div></div></section>
+<section id="preview" hidden>
+<small>CONFIGURATION</small><h1>驾驶组合预览</h1>
+<p>使用合成声明检查依赖与限制。预览选择不会改变历史记录或车辆配置。</p>
+<div class="split">
+<article><h2>任务设置 <button id="reset" class="plain">重置</button></h2>
+<form id="form"></form>
+<label id="limitLabel" hidden>自定义上限（m/s）<input id="customLimit" min="0.1" max="9" step="0.1" type="number" value="3"></label>
+<div class="note">仅供离线验证。天门山仿真有独立配置。预览不控制实车。</div>
+</article>
+<div class="stack">
+<article class="graphic">
+<div><small id="vehicleKind"></small><h3 id="car"></h3></div>
+<svg viewBox="0 0 420 164" class="vehicle" aria-label="车辆示意图，非真实尺寸">
+<defs><linearGradient id="paint" x2="0" y2="1"><stop stop-color="#c9fff3"/><stop offset=".5" stop-color="#54d8b3"/><stop offset="1" stop-color="#27837e"/></linearGradient></defs>
+<g stroke="#658989" stroke-dasharray="5 6"><path d="M0 82H420 M97 0V164 M316 0V164 M16 18H404 M16 146H404"/></g>
+<g fill="#090f19" stroke="#758597" stroke-width="2">
+<rect x="60" y="14" width="74" height="32" rx="9"/><rect x="60" y="118" width="74" height="32" rx="9"/>
+<rect x="279" y="14" width="74" height="32" rx="9"/><rect x="279" y="118" width="74" height="32" rx="9"/></g>
+<path d="M36 36 59 27 128 31 156 40H265L290 30H340Q375 33 384 60V104Q375 131 340 134H290L265 124H156L128 133 59 137 36 128Z" fill="url(#paint)" stroke="#9bf6db"/>
+<path fill="#1c3944" d="m119 45 28 7h98l33-10q19 39 0 80l-33-10h-98l-28 7q-12-36 0-74"/>
+<path fill="#68d4b7" d="M148 58h82l16 10v28l-16 10h-82z"/>
+<g stroke="#193441" stroke-width="4" fill="none"><path d="M50 43H95M50 54H95M50 110H95M50 121H95M310 44l42 9M310 120l42-9"/></g>
+<circle cx="192" cy="82" r="17" fill="#233846" stroke="#cefff2" stroke-width="3"/>
+<path d="M337 82H412m-9-9 9 9-9 9" stroke="white" stroke-width="2" fill="none"/>
+</svg>
+<div class="limit"><small>预设上限</small><strong id="speed"></strong><span>m/s</span></div>
+</article>
+<article><h2>解析结果 <span id="badge"></span></h2><div id="summary" aria-live="polite"></div>
+<details><summary>完整声明来源与摘要</summary><pre id="json"></pre></details></article>
+</div></div></section>
+<section id="runs" hidden>
+<small>EXPERIMENTS</small><h1>历史实验</h1><p>按原记录的车辆、地图和策略计算。合成组合只用于预览。</p>
+<article class="line">
+<label>历史会话<select id="episode"></select></label><label>分析任务<select id="action"></select></label>
+<button id="submit" class="primary">新建实验</button></article>
+<div class="split jobs">
+<article><h2>实验记录 <button class="plain" id="refresh">刷新</button></h2><div id="list"></div></article>
+<article><h2>实验详情 <button class="plain" id="download" disabled>导出 JSON</button></h2>
+<div id="result"><p>选择左侧记录，或新建一次实验。</p></div>
+<div id="tools" hidden><button id="again">重新运行</button><button id="cancel">取消</button>
+<label>同一会话的互补回放记录（直行与双策略）<select id="other"></select></label><button id="compare">比较末端误差</button>
+<p id="comparison" aria-live="polite"></p><details><summary>查看完整结果</summary><pre id="raw"></pre></details></div>
+</article>
+</div></section>
+<section id="sim" hidden>
+<small>CARMAKER 15.1 &nbsp; / &nbsp; TM99</small><h1>天门山下坡仿真</h1>
+<p id="simIntro">本机报告快照。启动仿真请打开 <a href="http://127.0.0.1:8766/">仿真实验台</a>，未启动时使用 studio --simulation。</p>
+<article id="dispatch" hidden>
+<div class="simHead"><h2>运行设置</h2><small>B1-4090 &nbsp; / &nbsp; PLAN 5</small></div>
+<div class="plan">
+<label>仿真车辆<select id="simVehicle" disabled><option value="hooke2-pandar40">Hooke2 · Pandar40</option></select></label>
+<label>地图与路线<select id="simRoute" disabled><option value="tm99-downhill">天门山 · 下坡 10.64 km</option></select></label>
+<label>定位<select id="simLoc"><option value="fusion">NDT + GNSS 融合</option><option value="ndt-only">NDT 对照 · GNSS 初始化</option></select></label>
+<label>规划限速与加速度<select id="simProfile"></select></label>
+<label>范围<select id="simScope"><option value="smoke">短测 · 60 仿真秒</option><option value="full">全程 · 原路线约 18 分钟</option></select></label>
+</div>
+<p id="simPlan" aria-live="polite"></p><div class="commandBar"><button class="primary" id="launchSim" disabled>启动仿真</button>
+<button id="stopSim" disabled>停止本次</button><button class="plain" id="syncSim">同步状态</button>
+<span id="liveStatus" role="status">正在连接</span></div>
+<div class="telemetry">
+<div><small>最近任务</small><div id="liveConfig">—</div></div>
+<div><small>仿真时间</small><div id="liveTime">—</div></div>
+<div><small>行驶距离</small><div id="liveDistance">—</div></div>
+<div><small>最新采样速度</small><div id="liveSpeed">—</div></div>
+</div>
+<div id="liveNote"></div>
+<div id="simTrace" hidden>
+<svg viewBox="0 0 560 250" id="livePlot" aria-label="天门山路线与测得进度"></svg>
+<div><h2>路线进度</h2><div id="traceStats"></div>
+<p>根据运行报告的路线里程标出位置。行驶距离来自 CarMaker 日志，两者采样时刻和计算方式不同。</p></div>
+</div>
+<details><summary>本次任务与回读</summary><pre id="liveData"></pre></details>
+</article>
+<details id="attemptPanel" hidden><summary>任务记录 · 含中止与失败</summary><div id="attemptList"></div></details>
+<h2>已保存的仿真报告</h2>
+<div class="split">
+<div class="stack">
+<article><h2>运行记录 <button class="plain" id="reloadSim">重新读取</button></h2>
+<label>会话时间（UTC）<select id="simPick"></select></label>
+<div id="simStats"></div></article>
+<article><h2>当前部署 · 诊断</h2><div id="deployment"></div>
+<div class="note">短测单列。替代车身网格下的全程结果不能用于正式放行。</div></article>
+<article><h2>历史归档</h2><div id="archives"></div>
+<div class="note">历史报告涵盖不同版本和工况。只统计与运行报告哈希相符的记录，不推算当前成功率。</div></article>
+</div>
+<div class="stack" id="simDetails">
+<article class="plot"><h2>速度曲线 <small>m/s</small></h2>
+<svg viewBox="0 0 610 210" role="img" aria-label="横轴为仿真时间，纵轴为车速">
+<path d="M38 10H596M38 90H596M38 170H596" stroke="#375168" fill="none"/>
+<g fill="#b9cede" font-size="13"><text x="12" y="174">0</text><text x="4" y="95" id="ymid"></text><text x="4" y="17" id="ymax"></text>
+<text x="38" y="197">0 s</text><text x="596" y="197" text-anchor="end" id="xmax"></text></g>
+<polyline id="spark" points="" fill="none" stroke-width="2.2" stroke="#61ecc4" stroke-linejoin="round"/>
+</svg><div id="chartNote"></div></article>
+<article><h2>指标与限制</h2><div id="simMeasures"></div>
+<p id="simNote" class="note"></p><details><summary>追溯摘要</summary><pre id="simHash"></pre></details>
+</article></div>
+</div></section>
+<footer>AutoRacer &nbsp; / &nbsp; 诊断实验台 &nbsp; · &nbsp; 仅当前计算机可访问</footer>
+</main>
+<script src="studio.js"></script>
+</html>

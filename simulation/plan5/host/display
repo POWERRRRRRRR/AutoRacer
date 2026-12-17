@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+export DISPLAY=:161 XDG_RUNTIME_DIR="$CM_MIGRATION_RUN/xdg"
+mkdir -m700 "$XDG_RUNTIME_DIR"
+export XAUTHORITY="$XDG_RUNTIME_DIR/auth"
+touch "$XAUTHORITY"
+chmod 600 "$XAUTHORITY"
+xauth -f "$XAUTHORITY" add "$DISPLAY" . "$(mcookie)"
+Xvfb "$DISPLAY" -screen 0 1600x1000x24 -nolisten tcp -auth "$XAUTHORITY" -noreset > "$CM_MIGRATION_RUN/xvfb.log" 2>&1 &
+X_PID=$!
+trap 'kill "$X_PID" 2>/dev/null || true; wait "$X_PID" 2>/dev/null || true' EXIT
+for i in {1..50}; do xdpyinfo >/dev/null 2>&1 && break; sleep 0.12; done
+xdpyinfo >/dev/null || { cat "$CM_MIGRATION_RUN/xvfb.log";exit 2; }
+if [[ " $* " == *" --smoke "* ]]; then export PILOT_GUI_RUNTIME_PROBE_OUTPUT="$CM_MIGRATION_RUN/probe.json"; fi
+"$@"

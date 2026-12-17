@@ -1,0 +1,8 @@
+{
+  "environment": "vehicle",
+  "vehicle": "rc",
+  "map": "rc_campus_long_route_v1",
+  "localization": "ndt_gnss_fusion",
+  "avoidance": "off",
+  "profile": "wangu_asphalt_20260907"
+}

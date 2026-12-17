@@ -1,0 +1,18 @@
+race_runtime_manager:
+  ros__parameters:
+    update_rate_hz: 20.0
+    auto_start: true
+    startup_timeout_sec: 90.0
+    localization_timeout_sec: 0.20
+    # Backward-compatible default. TM99's validated candidate enables this
+    # through its versioned runtime parameter file.
+    require_ndt_pose_health: false
+    ndt_pose_timeout_sec: 0.50
+    ndt_pose_source_timeout_sec: 0.50
+    trajectory_timeout_sec: 0.35
+    control_timeout_sec: 0.20
+    velocity_status_timeout_sec: 0.25
+    vehicle_status_timeout_sec: 0.25
+    stop_speed_mps: 0.10
+    service_retry_sec: 0.25
+    emergency_acceleration_mps2: -2.4

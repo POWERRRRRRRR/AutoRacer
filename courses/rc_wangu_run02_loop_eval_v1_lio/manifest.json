@@ -1,0 +1,78 @@
+{
+  "approval": {
+    "decision": "LOCAL_SIMULATION_ASSET_ONLY",
+    "real_vehicle_authorization": false
+  },
+  "assets": {
+    "course.csv": {
+      "rows": 961,
+      "sha256": "062352165076daed63ddf1a2f068495f6b42ffb532bc7fa2569e9d893dd7d9ad"
+    }
+  },
+  "frame_id": "map",
+  "geometry": {
+    "course_length_m": 191.3951681875,
+    "point_count": 961,
+    "source": "Wangu v2 swept-body C2 racing line with 8cm interior reserve",
+    "vehicle_width_m": 0.6,
+    "vehicle_length_m": 0.8,
+    "minimum_static_body_clearance_m": 0.14330112630000003
+  },
+  "limitations": [
+    "Not authorized for physical vehicle use.",
+    "Geometry candidate and unmeasured grip assumptions."
+  ],
+  "map": {
+    "id": "rc_wangu_run02_loop_eval_v1_lio",
+    "input_contract_sha256": "26183a4668689400d718a844c1e854b7ec4e1db6cd64f08e7c434798fa1c79f0",
+    "release_manifest_sha256": "ec8a8f17bc235b7cee1dd7982ff6fbf9983e8f3f67861c76680bcc7d633b83d2",
+    "pointcloud_map_metadata_sha256": "61de8fcd539da6172f34ef8dcca927dac4635da79871c8df54d551e033260e8b",
+    "map_projector_info_sha256": "c651422c87575b0471eead3aed13db24ca910d71162373fedd8e7f1e562ed433"
+  },
+  "map_id": "rc_wangu_run02_loop_eval_v1_lio",
+  "publication_status": "PUBLISHED",
+  "published_at": "2026-08-27T12:45:33+08:00",
+  "schema_version": 2,
+  "speed_profile": {
+    "max_speed_mps": 8.0,
+    "max_lateral_accel_mps2": 2.0,
+    "max_accel_mps2": 4.0,
+    "max_decel_mps2": -0.75,
+    "status": "USER_APPROVED_LOW_SPEED_VALIDATION",
+    "runtime_profile": "wangu_c2_racing_line_decel075"
+  },
+  "validation": {
+    "status": "PASS",
+    "runtime_contract": "fixed_route_v1",
+    "scope": "finite values, closed XY, positive station increments, file hash; not field validation",
+    "metrics": {
+      "point_count": 961,
+      "course_length_m": 191.3951681875,
+      "max_abs_curvature_m_inv": 0.5236671852,
+      "minimum_static_body_clearance_m": 0.14330112630000003,
+      "c2_continuity": "PASS"
+    },
+    "checks": {
+      "finite": true,
+      "s_strictly_increasing": true,
+      "positive_offsets": true,
+      "speed_bounded": true,
+      "terminal_stop": true,
+      "c2_continuity": true
+    }
+  },
+  "version": "rc_wangu_rectified_course_v2_published",
+  "publication_scope": "PRIVATE_LOCAL_SOFTWARE_IN_LOOP",
+  "study_description": "C2 swept-body validated racing line with 8cm interior tracking reserve, decel 0.75 m/s2; private simulation only",
+  "racing_line": {
+    "source": "geometry/wangu-v2/candidate/optimized_profile.csv",
+    "swept_body_clearance_beyond_margin_m": 0.018947848397461386,
+    "max_speed_mps": 8.0,
+    "max_accel_mps2": 4.0,
+    "max_decel_mps2": 0.75,
+    "max_lateral_accel_mps2": 2.0,
+    "target_acceleration_included": true,
+    "interior_tracking_reserve_m": 0.08,
+    "minimum_static_body_clearance_m": 0.14330112630000003
+  }
+}

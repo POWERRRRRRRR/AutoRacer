@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+D=$(dirname "$(readlink -f "$0")")
+S="$D/session.py"
+exec 9>"$D/../../experiment.lock"
+flock -n 9 || { echo "TM99 busy" >&2; exit 1; }
+P=/opt/ipg/carmaker/linux64-15.1/SimProject_TianmenRace
+exec "$S" --native-license -- "$D/inside" "$D/cache-start" /bin/bash "$P/run_tm99_plan5.sh" "$@"

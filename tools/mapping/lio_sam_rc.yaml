@@ -1,0 +1,82 @@
+/**:
+  ros__parameters:
+    use_sim_time: true
+
+    pointCloudTopic: "/sensing/lidar/raw/pointcloud"
+    imuTopic: "/mapping/imu"
+    odomTopic: "/lio_sam/odometry/imu"
+    gpsTopic: "/odometry/gps"
+
+    lidarFrame: "lidar_top"
+    baselinkFrame: "base_link"
+    odometryFrame: "odom"
+    mapFrame: "map"
+
+    useImuHeadingInitialization: true
+    useGpsElevation: true
+    # LIO-SAM compares this value against the horizontal covariance entries
+    # (m^2), not their standard deviations.  Four square metres admits the
+    # approved RTK Float input up to 2 m horizontal standard deviation while
+    # every accepted factor still retains its real GST covariance as weight.
+    gpsCovThreshold: 4.0
+    poseCovThreshold: -1.0
+
+    savePCD: false
+    savePCDDirectory: "/unused/"
+
+    sensor: "velodyne"
+    N_SCAN: 32
+    Horizon_SCAN: 900
+    downsampleRate: 1
+    lidarMinRange: 1.0
+    lidarMaxRange: 80.0
+
+    # No dedicated IMU noise calibration exists for this recording. These are
+    # the pinned upstream defaults and are retained in the result manifest.
+    imuAccNoise: 3.9939570888238808e-03
+    imuGyrNoise: 1.5636343949698187e-03
+    imuAccBiasN: 6.4356659353532566e-05
+    imuGyrBiasN: 3.5640318696367613e-05
+    imuGravity: 9.80665
+    imuRPYWeight: 0.01
+
+    # LIO-SAM defines this translation from lidar_top to imu_link.
+    extrinsicTrans: [-0.0800, 0.0, -0.1065]
+    extrinsicRot: [1.0, 0.0, 0.0,
+                   0.0, 1.0, 0.0,
+                   0.0, 0.0, 1.0]
+    extrinsicRPY: [1.0, 0.0, 0.0,
+                   0.0, 1.0, 0.0,
+                   0.0, 0.0, 1.0]
+
+    edgeThreshold: 1.0
+    surfThreshold: 0.1
+    edgeFeatureMinValidNum: 10
+    surfFeatureMinValidNum: 100
+
+    odometrySurfLeafSize: 0.2
+    mappingCornerLeafSize: 0.1
+    mappingSurfLeafSize: 0.2
+
+    z_tollerance: 5.0
+    rotation_tollerance: 3.14
+
+    numberOfCores: 8
+    mappingProcessInterval: 0.10
+
+    surroundingkeyframeAddingDistThreshold: 0.5
+    surroundingkeyframeAddingAngleThreshold: 0.10
+    surroundingKeyframeDensity: 1.0
+    surroundingKeyframeSearchRadius: 50.0
+
+    loopClosureEnableFlag: false
+    loopClosureFrequency: 1.0
+    surroundingKeyframeSize: 50
+    historyKeyframeSearchRadius: 15.0
+    historyKeyframeSearchTimeDiff: 30.0
+    historyKeyframeSearchNum: 25
+    historyKeyframeFitnessScore: 0.3
+
+    globalMapVisualizationSearchRadius: 1000.0
+    globalMapVisualizationPoseDensity: 10.0
+    globalMapVisualizationLeafSize: 1.0

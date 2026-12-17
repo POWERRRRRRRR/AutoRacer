@@ -1,0 +1,58 @@
+/sensing/imu/raw/imu_data:
+  history: keep_last
+  depth: 500
+  reliability: best_effort
+  durability: volatile
+
+/g90/raw/nmea_sentence:
+  history: keep_last
+  depth: 200
+  reliability: best_effort
+  durability: volatile
+
+/vehicle/status/velocity_status:
+  history: keep_last
+  depth: 200
+  reliability: reliable
+  durability: volatile
+
+/vehicle/status/steering_status:
+  history: keep_last
+  depth: 200
+  reliability: reliable
+  durability: volatile
+
+/vehicle/status/gear_status:
+  history: keep_last
+  depth: 50
+  reliability: reliable
+  durability: volatile
+
+/vehicle/status/control_mode:
+  history: keep_last
+  depth: 50
+  reliability: reliable
+  durability: volatile
+
+/vehicle/status/battery_state:
+  history: keep_last
+  depth: 200
+  reliability: reliable
+  durability: volatile
+
+/tf_static:
+  history: keep_all
+  reliability: reliable
+  durability: transient_local
+
+/tf:
+  history: keep_last
+  depth: 100
+  reliability: best_effort
+  durability: volatile
+
+/diagnostics:
+  history: keep_last
+  depth: 100
+  reliability: best_effort
+  durability: volatile

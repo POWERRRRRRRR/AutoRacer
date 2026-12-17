@@ -1,0 +1,463 @@
+--- a/src/autoware/core/localization/autoware_localization_util/include/autoware/localization_util/tree_structured_parzen_estimator.hpp
++++ b/src/autoware/core/localization/autoware_localization_util/include/autoware/localization_util/tree_structured_parzen_estimator.hpp
+@@ -62,6 +62,7 @@
+     std::vector<double> sample_stddev);
+   void add_trial(const Trial & trial);
+   [[nodiscard]] Input get_next_input() const;
++  [[nodiscard]] Input get_next_input(double yaw_center, double yaw_half_range) const;
+ 
+ private:
+   static constexpr double max_good_rate = 0.10;
+--- a/src/autoware/core/localization/autoware_localization_util/src/tree_structured_parzen_estimator.cpp
++++ b/src/autoware/core/localization/autoware_localization_util/src/tree_structured_parzen_estimator.cpp
+@@ -16,6 +16,8 @@
+ 
+ #include <algorithm>
+ #include <cassert>
++#include <cmath>
++#include <stdexcept>
+ #include <iostream>
+ #include <limits>
+ #include <numeric>
+@@ -68,6 +70,16 @@
+ 
+ TreeStructuredParzenEstimator::Input TreeStructuredParzenEstimator::get_next_input() const
+ {
++  return get_next_input(0.0, M_PI);
++}
++
++TreeStructuredParzenEstimator::Input TreeStructuredParzenEstimator::get_next_input(
++  const double yaw_center, const double yaw_half_range) const
++{
++  if (!std::isfinite(yaw_center) || !std::isfinite(yaw_half_range) ||
++      yaw_half_range <= 0.0 || yaw_half_range > M_PI) {
++    throw std::invalid_argument("yaw search range must be finite and in (0, pi]");
++  }
+   std::normal_distribution<double> dist_normal_trans_x(
+     sample_mean_[TRANS_X], sample_stddev_[TRANS_X]);
+   std::normal_distribution<double> dist_normal_trans_y(
+@@ -78,7 +90,8 @@
+     sample_mean_[ANGLE_X], sample_stddev_[ANGLE_X]);
+   std::normal_distribution<double> dist_normal_angle_y(
+     sample_mean_[ANGLE_Y], sample_stddev_[ANGLE_Y]);
+-  std::uniform_real_distribution<double> dist_uniform_angle_z(-M_PI, M_PI);
++  std::uniform_real_distribution<double> dist_uniform_angle_z(
++    yaw_center - yaw_half_range, yaw_center + yaw_half_range);
+ 
+   if (static_cast<int64_t>(trials_.size()) < n_startup_trials_ || above_num_ == 0) {
+     // Random sampling based on prior until the number of trials reaches `n_startup_trials_`.
+@@ -88,7 +101,7 @@
+     input[TRANS_Z] = dist_normal_trans_z(engine);
+     input[ANGLE_X] = dist_normal_angle_x(engine);
+     input[ANGLE_Y] = dist_normal_angle_y(engine);
+-    input[ANGLE_Z] = dist_uniform_angle_z(engine);
++    input[ANGLE_Z] = std::remainder(dist_uniform_angle_z(engine), 2.0 * M_PI);
+     return input;
+   }
+ 
+@@ -101,7 +114,7 @@
+     input[TRANS_Z] = dist_normal_trans_z(engine);
+     input[ANGLE_X] = dist_normal_angle_x(engine);
+     input[ANGLE_Y] = dist_normal_angle_y(engine);
+-    input[ANGLE_Z] = dist_uniform_angle_z(engine);
++    input[ANGLE_Z] = std::remainder(dist_uniform_angle_z(engine), 2.0 * M_PI);
+     const double log_likelihood_ratio = compute_log_likelihood_ratio(input);
+     if (log_likelihood_ratio > best_log_likelihood_ratio) {
+       best_log_likelihood_ratio = log_likelihood_ratio;
+--- a/src/autoware/core/localization/autoware_ndt_scan_matcher/CMakeLists.txt
++++ b/src/autoware/core/localization/autoware_ndt_scan_matcher/CMakeLists.txt
+@@ -65,6 +65,8 @@
+   )
+ 
+   find_package(ament_cmake_gtest REQUIRED)
++  ament_auto_add_gtest(bounded_initial_pose test/test_cases/bounded_initial_pose.cpp)
++  target_link_libraries(bounded_initial_pose ${PROJECT_NAME})
+   ament_auto_add_gtest(standard_sequence_for_initial_pose_estimation
+     test/test_cases/standard_sequence_for_initial_pose_estimation.cpp
+     TIMEOUT "300"
+--- a/src/autoware/core/localization/autoware_ndt_scan_matcher/include/autoware/ndt_scan_matcher/hyper_parameters.hpp
++++ b/src/autoware/core/localization/autoware_ndt_scan_matcher/include/autoware/ndt_scan_matcher/hyper_parameters.hpp
+@@ -20,6 +20,8 @@
+ #include <rclcpp/rclcpp.hpp>
+ 
+ #include <algorithm>
++#include <cmath>
++#include <stdexcept>
+ #include <sstream>
+ #include <string>
+ #include <vector>
+@@ -61,6 +63,8 @@
+   {
+     int64_t particles_num{};
+     int64_t n_startup_trials{};
++    // Zero preserves the existing unrestricted initialization path.
++    double yaw_search_range_rad{};
+   } initial_pose_estimation{};
+ 
+   struct Validation
+@@ -130,6 +134,13 @@
+       node->declare_parameter<int64_t>("initial_pose_estimation.particles_num");
+     initial_pose_estimation.n_startup_trials =
+       node->declare_parameter<int64_t>("initial_pose_estimation.n_startup_trials");
++    initial_pose_estimation.yaw_search_range_rad = node->declare_parameter<double>(
++      "initial_pose_estimation.yaw_search_range_rad", 0.0);
++    if (!std::isfinite(initial_pose_estimation.yaw_search_range_rad) ||
++        initial_pose_estimation.yaw_search_range_rad < 0.0 ||
++        initial_pose_estimation.yaw_search_range_rad > M_PI) {
++      throw std::invalid_argument("initialization yaw search range must be in [0, pi]");
++    }
+ 
+     validation.initial_pose_timeout_sec =
+       node->declare_parameter<double>("validation.initial_pose_timeout_sec");
+--- a/src/autoware/core/localization/autoware_ndt_scan_matcher/include/autoware/ndt_scan_matcher/particle.hpp
++++ b/src/autoware/core/localization/autoware_ndt_scan_matcher/include/autoware/ndt_scan_matcher/particle.hpp
+@@ -19,6 +19,7 @@
+ #include <visualization_msgs/msg/marker_array.hpp>
+ 
+ #include <string>
++#include <vector>
+ 
+ namespace autoware::ndt_scan_matcher
+ {
+@@ -37,6 +38,11 @@
+   int iteration;
+ };
+ 
++// Select after optimization: an in-range seed can converge outside the yaw window.
++const Particle * select_initialization_particle(
++  const std::vector<Particle> & particles, double yaw_center, double yaw_half_range,
++  double minimum_score, int maximum_iterations);
++
+ void push_debug_markers(
+   visualization_msgs::msg::MarkerArray & marker_array, const builtin_interfaces::msg::Time & stamp,
+   const std::string & map_frame_, const Particle & particle, const size_t i);
+--- a/src/autoware/core/localization/autoware_ndt_scan_matcher/src/ndt_scan_matcher_core.cpp
++++ b/src/autoware/core/localization/autoware_ndt_scan_matcher/src/ndt_scan_matcher_core.cpp
+@@ -24,6 +24,7 @@
+ 
+ #include <pcl_conversions/pcl_conversions.h>
+ 
++#include <limits>
+ #include <memory>
+ #include <string>
+ #include <tuple>
+@@ -1071,6 +1072,12 @@
+     RCLCPP_WARN_STREAM(
+       this->get_logger(), "Initial Pose Estimation is Unstable. Score is " << score);
+   }
++  if (param_.initial_pose_estimation.yaw_search_range_rad > 0.0 &&
++      (!res->reliable || !std::isfinite(score))) {
++    // PoseInitializer treats success=false as an estimation failure and does not reset EKF.
++    res->success = false;
++    return;
++  }
+   res->success = true;
+   res->pose_with_covariance = pose_with_covariance;
+   res->pose_with_covariance.pose.covariance = req->pose_with_covariance.pose.covariance;
+@@ -1106,16 +1113,21 @@
+     TreeStructuredParzenEstimator::Direction::MAXIMIZE,
+     param_.initial_pose_estimation.n_startup_trials, sample_mean, sample_stddev);
+ 
++  const double yaw_half_range = param_.initial_pose_estimation.yaw_search_range_rad;
++  diagnostics_ndt_align_->add_key_value("initial_yaw_rad", base_rpy.z);
++  diagnostics_ndt_align_->add_key_value("yaw_search_range_rad", yaw_half_range);
+   std::vector<Particle> particle_array;
+   auto output_cloud = std::make_shared<pcl::PointCloud<PointSource>>();
+ 
+   // publish the estimated poses in 20 times to see the progress and to avoid dropping data
+   visualization_msgs::msg::MarkerArray marker_array;
+   constexpr int64_t publish_num = 20;
+-  const int64_t publish_interval = param_.initial_pose_estimation.particles_num / publish_num;
++  const int64_t publish_interval =
++    std::max<int64_t>(1, param_.initial_pose_estimation.particles_num / publish_num);
+ 
+   for (int64_t i = 0; i < param_.initial_pose_estimation.particles_num; i++) {
+-    const TreeStructuredParzenEstimator::Input input = tpe.get_next_input();
++    const TreeStructuredParzenEstimator::Input input = yaw_half_range > 0.0
++      ? tpe.get_next_input(base_rpy.z, yaw_half_range) : tpe.get_next_input();
+ 
+     geometry_msgs::msg::Pose initial_pose;
+     initial_pose.position.x = input[0];
+@@ -1128,6 +1140,9 @@
+     tf2::Quaternion tf_quaternion;
+     tf_quaternion.setRPY(init_rpy.x, init_rpy.y, init_rpy.z);
+     initial_pose.orientation = tf2::toMsg(tf_quaternion);
++    if (yaw_half_range > 0.0 && i == 0) {
++      initial_pose = initial_pose_with_cov.pose.pose;
++    }
+ 
+     const Eigen::Matrix4f initial_pose_matrix = pose_to_matrix4f(initial_pose);
+     ndt_ptr_->align(*output_cloud, initial_pose_matrix);
+@@ -1154,7 +1169,11 @@
+     result[3] = rpy.x;
+     result[4] = rpy.y;
+     result[5] = rpy.z;
+-    tpe.add_trial(TreeStructuredParzenEstimator::Trial{result, ndt_result.transform_probability});
++    if (yaw_half_range == 0.0 ||
++        (std::all_of(result.begin(), result.end(), [](double v) { return std::isfinite(v); }) &&
++         std::isfinite(ndt_result.transform_probability))) {
++      tpe.add_trial(TreeStructuredParzenEstimator::Trial{result, ndt_result.transform_probability});
++    }
+ 
+     auto sensor_points_in_map_ptr = std::make_shared<pcl::PointCloud<PointSource>>();
+     autoware_utils_pcl::transform_pointcloud(
+@@ -1163,9 +1182,22 @@
+       initial_pose_with_cov.header.stamp, param_.frame.map_frame, sensor_points_in_map_ptr);
+   }
+ 
+-  auto best_particle_ptr = std::max_element(
+-    std::begin(particle_array), std::end(particle_array),
+-    [](const Particle & lhs, const Particle & rhs) { return lhs.score < rhs.score; });
++  const auto * best_particle_ptr = select_initialization_particle(
++    particle_array, base_rpy.z, yaw_half_range,
++    param_.score_estimation.converged_param_nearest_voxel_transformation_likelihood,
++    param_.ndt.max_iterations);
++  if (best_particle_ptr == nullptr) {
++    std::ostringstream message;
++    message << "No acceptable initial pose: final yaw must be within "
++            << yaw_half_range * 180.0 / M_PI << " deg of the requested heading, NVTL > "
++            << param_.score_estimation.converged_param_nearest_voxel_transformation_likelihood
++            << ", and iterations in (0, " << param_.ndt.max_iterations << ")";
++    diagnostics_ndt_align_->update_level_and_message(
++      diagnostic_msgs::msg::DiagnosticStatus::WARN, message.str());
++    RCLCPP_WARN_STREAM(get_logger(), message.str());
++    return {geometry_msgs::msg::PoseWithCovarianceStamped{},
++            -std::numeric_limits<double>::infinity()};
++  }
+ 
+   geometry_msgs::msg::PoseWithCovarianceStamped result_pose_with_cov_msg;
+   result_pose_with_cov_msg.header.stamp = initial_pose_with_cov.header.stamp;
+@@ -1175,6 +1207,10 @@
+   autoware::localization_util::output_pose_with_cov_to_log(
+     get_logger(), "align_pose_output", result_pose_with_cov_msg);
+   diagnostics_ndt_align_->add_key_value("best_particle_score", best_particle_ptr->score);
++  diagnostics_ndt_align_->add_key_value("best_particle_iterations", best_particle_ptr->iteration);
++  diagnostics_ndt_align_->add_key_value("final_yaw_error_rad", std::remainder(
++    autoware::localization_util::get_rpy(best_particle_ptr->result_pose).z - base_rpy.z,
++    2.0 * M_PI));
+ 
+   return std::make_tuple(result_pose_with_cov_msg, best_particle_ptr->score);
+ }
+--- a/src/autoware/core/localization/autoware_ndt_scan_matcher/src/particle.cpp
++++ b/src/autoware/core/localization/autoware_ndt_scan_matcher/src/particle.cpp
+@@ -15,11 +15,44 @@
+ #include <autoware/localization_util/util_func.hpp>
+ #include <autoware/ndt_scan_matcher/particle.hpp>
+ 
++#include <algorithm>
++#include <array>
++#include <cmath>
+ #include <string>
+ namespace autoware::ndt_scan_matcher
+ {
+ 
+ using autoware::localization_util::exchange_color_crc;
++
++const Particle * select_initialization_particle(
++  const std::vector<Particle> & particles, const double yaw_center, const double yaw_half_range,
++  const double minimum_score, const int maximum_iterations)
++{
++  const Particle * best = nullptr;
++  for (const auto & particle : particles) {
++    if (yaw_half_range > 0.0) {
++      const auto & p = particle.result_pose.position;
++      const auto & q = particle.result_pose.orientation;
++      const std::array<double, 8> values{p.x, p.y, p.z, q.x, q.y, q.z, q.w, particle.score};
++      if (!std::all_of(values.begin(), values.end(), [](double v) { return std::isfinite(v); }) ||
++          !(particle.score > minimum_score) || particle.iteration <= 0 ||
++          particle.iteration >= maximum_iterations ||
++          q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w <= 1.0e-12) {
++        continue;
++      }
++      const double yaw = autoware::localization_util::get_rpy(particle.result_pose).z;
++      const double error = std::abs(std::remainder(yaw - yaw_center, 2.0 * M_PI));
++      // NDT's final transform is float; tolerate only its angular roundoff.
++      if (!std::isfinite(error) || error > yaw_half_range + 1.0e-6) {
++        continue;
++      }
++    }
++    if (best == nullptr || particle.score > best->score) {
++      best = &particle;
++    }
++  }
++  return best;
++}
+ 
+ void push_debug_markers(
+   visualization_msgs::msg::MarkerArray & marker_array, const builtin_interfaces::msg::Time & stamp,
+--- /dev/null
++++ b/src/autoware/core/localization/autoware_ndt_scan_matcher/test/test_cases/bounded_initial_pose.cpp
+@@ -0,0 +1,173 @@
++// Copyright 2026 Autoware Foundation
++// Licensed under the Apache License, Version 2.0.
++#include <autoware/localization_util/tree_structured_parzen_estimator.hpp>
++#include <autoware/ndt_scan_matcher/particle.hpp>
++#include <gtest/gtest.h>
++#include <autoware/localization_util/util_func.hpp>
++#include <optional>
++#include <cmath>
++#include <limits>
++#include <vector>
++
++using autoware::localization_util::TreeStructuredParzenEstimator;
++using autoware::ndt_scan_matcher::Particle;
++using autoware::ndt_scan_matcher::select_initialization_particle;
++constexpr double range = M_PI / 6.0;
++
++geometry_msgs::msg::Pose pose(double degrees)
++{
++  geometry_msgs::msg::Pose p;
++  p.orientation.z = std::sin(degrees * M_PI / 360.0);
++  p.orientation.w = std::cos(degrees * M_PI / 360.0);
++  return p;
++}
++
++TEST(BoundedInitialization, SamplesBothSidesOfWrapBeforeAndAfterStartup)
++{
++  for (double degrees : {-179.0, -84.22227, 0.0, 98.41783, 179.0}) {
++    const double center = degrees * M_PI / 180.0;
++    TreeStructuredParzenEstimator tpe(
++      TreeStructuredParzenEstimator::Direction::MAXIMIZE, 100,
++      {0.0, 0.0, 0.0, 0.0, 0.0}, {0.5, 0.5, 0.1, 0.01, 0.01});
++    bool left = false, right = false;
++    for (int i = 0; i < 200; ++i) {
++      auto input = tpe.get_next_input(center, range);
++      const double delta = std::remainder(input[5] - center, 2.0 * M_PI);
++      ASSERT_LE(std::abs(delta), range + 1.0e-12);
++      left |= delta > 0.0;
++      right |= delta < 0.0;
++      tpe.add_trial({input, 3.0 + std::cos(delta)});
++    }
++    EXPECT_TRUE(left);
++    EXPECT_TRUE(right);
++  }
++}
++
++TEST(BoundedInitialization, ChoosesBestAdmissibleResultInsteadOfOutOfWindowMaximum)
++{
++  const std::vector<Particle> particles{
++    {pose(0), pose(180), 9.0, 5}, {pose(0), pose(20), 2.8, 5},
++    {pose(0), pose(-30), 3.0, 5}, {pose(0), pose(0), 8.0, 30},
++    {pose(0), pose(0), 7.0, 0}};
++  EXPECT_EQ(select_initialization_particle(particles, 0.0, range, 2.3, 30), &particles[2]);
++  EXPECT_EQ(select_initialization_particle(particles, 0.0, 0.0, 2.3, 30), &particles[0]);
++}
++
++TEST(BoundedInitialization, WrappedAnglesAndExactBoundary)
++{
++  const std::vector<Particle> particles{
++    {pose(179), pose(-179), 3.0, 5}, {pose(179), pose(-150.99), 4.0, 5},
++    {pose(179), pose(149), 3.5, 5}};
++  EXPECT_EQ(select_initialization_particle(particles, 179 * M_PI / 180, range, 2.3, 30),
++            &particles[2]);
++}
++
++TEST(BoundedInitialization, NoValidResultAndNonfiniteValuesFailClosed)
++{
++  auto invalid = pose(0);
++  invalid.position.x = std::numeric_limits<double>::quiet_NaN();
++  const std::vector<Particle> particles{
++    {pose(0), pose(31), 9.0, 5}, {pose(0), pose(0), 2.3, 5},
++    {pose(0), pose(0), 3.0, 30}, {pose(0), invalid, 5.0, 5},
++    {pose(0), pose(0), std::numeric_limits<double>::infinity(), 5}};
++  EXPECT_EQ(select_initialization_particle(particles, 0.0, range, 2.3, 30), nullptr);
++  EXPECT_EQ(select_initialization_particle({}, 0.0, range, 2.3, 30), nullptr);
++}
++
++TEST(BoundedInitialization, RecordedOppositeHeadingIsRejectedDespitePassingScore)
++{
++  const std::vector<Particle> particles{{pose(-84.22227), pose(95.5135), 2.338576, 6}};
++  EXPECT_EQ(select_initialization_particle(
++    particles, -84.22227 * M_PI / 180, range, 2.3, 30), nullptr);
++}
++
++#include "../test_fixture.hpp"
++
++class BoundedNdtService : public TestNDTScanMatcher
++{
++protected:
++  void SetUp() override
++  {
++    const char * args[] = {"bounded_ndt_test", "--ros-args", "-p",
++      "initial_pose_estimation.yaw_search_range_rad:=0.5235987755982988"};
++    rclcpp::init(4, args);
++    TestNDTScanMatcher::SetUp();
++    executor_ = std::make_unique<rclcpp::executors::MultiThreadedExecutor>();
++    executor_->add_node(node_);
++    executor_->add_node(pcd_loader_);
++    spin_ = std::thread([this]() { executor_->spin(); });
++    peer_ = std::make_shared<rclcpp::Node>("bounded_ndt_test_client");
++    client_ = peer_->create_client<AlignSrv>("/ndt_align_srv");
++    markers_ = peer_->create_subscription<visualization_msgs::msg::MarkerArray>(
++      "/monte_carlo_initial_pose_marker", 10,
++      [this](const visualization_msgs::msg::MarkerArray & array) {
++        for (const auto & marker : array.markers) {
++          if (marker.ns == "initial_pose_index_color_marker" && marker.id == 0) {
++            first_seed_ = marker.pose;
++          }
++        }
++      });
++    ASSERT_TRUE(trigger_node_client_->send_trigger_node(true));
++    sensor_pcd_publisher_->publish_pcd(make_default_sensor_pcd());
++  }
++
++  void TearDown() override
++  {
++    executor_->cancel();
++    if (spin_.joinable()) spin_.join();
++    rclcpp::shutdown();
++  }
++
++  using AlignSrv = autoware_internal_localization_msgs::srv::PoseWithCovarianceStamped;
++  AlignSrv::Response::SharedPtr align(const geometry_msgs::msg::PoseWithCovarianceStamped & seed)
++  {
++    if (!client_->wait_for_service(std::chrono::seconds(2))) {
++      throw std::runtime_error("NDT alignment service unavailable in fixture");
++    }
++    auto request = std::make_shared<AlignSrv::Request>();
++    request->pose_with_covariance = seed;
++    auto future = client_->async_send_request(request);
++    if (rclcpp::spin_until_future_complete(peer_, future, std::chrono::seconds(15)) !=
++        rclcpp::FutureReturnCode::SUCCESS) {
++      throw std::runtime_error("NDT alignment service did not finish in fixture");
++    }
++    return future.get();
++  }
++
++  std::unique_ptr<rclcpp::executors::MultiThreadedExecutor> executor_;
++  std::thread spin_;
++  rclcpp::Node::SharedPtr peer_;
++  rclcpp::Client<AlignSrv>::SharedPtr client_;
++  rclcpp::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr markers_;
++  std::optional<geometry_msgs::msg::Pose> first_seed_;
++};
++
++TEST_F(BoundedNdtService, FirstCandidateUsesManualPoseAndAcceptedYawIsBounded)
++{
++  auto seed = make_pose(100.0, 100.0);
++  seed.pose.pose.orientation = pose(10.0).orientation;
++  const auto result = align(seed);
++  ASSERT_TRUE(result->success);
++  ASSERT_TRUE(result->reliable);
++  ASSERT_TRUE(first_seed_.has_value());
++  EXPECT_NEAR(first_seed_->position.x, seed.pose.pose.position.x, 1.0e-10);
++  EXPECT_NEAR(first_seed_->position.y, seed.pose.pose.position.y, 1.0e-10);
++  EXPECT_NEAR(first_seed_->orientation.z, seed.pose.pose.orientation.z, 1.0e-10);
++  const double yaw = autoware::localization_util::get_rpy(result->pose_with_covariance).z;
++  EXPECT_LE(std::abs(std::remainder(yaw - 10.0 * M_PI / 180, 2 * M_PI)), range + 1.0e-6);
++  EXPECT_EQ(result->pose_with_covariance.pose.covariance, seed.pose.covariance);
++}
++
++TEST_F(BoundedNdtService, UnusablePoseIsRejectedAndAnotherRequestCanSucceed)
++{
++  // A finite seed far above the synthetic map has no useful voxel overlap.
++  auto invalid = make_pose(100.0, 100.0);
++  invalid.pose.pose.position.z = 1000.0;
++  invalid.pose.covariance.fill(0.0);
++  const auto rejected = align(invalid);
++  EXPECT_FALSE(rejected->success);
++  EXPECT_FALSE(rejected->reliable);
++  const auto accepted = align(make_pose(100.0, 100.0));
++  EXPECT_TRUE(accepted->success);
++  EXPECT_TRUE(accepted->reliable);
++}

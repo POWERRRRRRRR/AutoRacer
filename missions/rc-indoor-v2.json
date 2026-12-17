@@ -1,0 +1,8 @@
+{
+  "environment": "vehicle",
+  "vehicle": "rc",
+  "map": "rc_indoor01_run02_lio_loop_v2",
+  "localization": "ndt_only",
+  "avoidance": "enabled",
+  "profile": "wangu_asphalt_20260907"
+}

@@ -1,0 +1,27 @@
+--- a/src/whale_components/hardware_drivers/gnss/fixposition_driver/fixposition_driver_lib/cmake/fixposition_driver_lib-config.cmake.in
++++ b/src/whale_components/hardware_drivers/gnss/fixposition_driver/fixposition_driver_lib/cmake/fixposition_driver_lib-config.cmake.in
+@@ -1,5 +1,8 @@
+ @PACKAGE_INIT@
+ 
++include(CMakeFindDependencyMacro)
++find_dependency(fpsdk_common REQUIRED)
++
+ set(@PROJECT_NAME@_FOUND ON)
+ set_and_check(@PROJECT_NAME@_INCLUDE_DIRS "${PACKAGE_PREFIX_DIR}/include")
+ set_and_check(@PROJECT_NAME@_LIBRARY_DIRS "${PACKAGE_PREFIX_DIR}/lib")
+--- a/src/whale_components/hardware_drivers/gnss/fixposition_driver/fixposition_driver_msgs/CMakeLists.txt
++++ b/src/whale_components/hardware_drivers/gnss/fixposition_driver/fixposition_driver_msgs/CMakeLists.txt
+@@ -105,7 +105,11 @@ elseif(${ROS_VERSION} EQUAL 2)
+             builtin_interfaces
+             std_msgs geometry_msgs nav_msgs sensor_msgs
+     )
+ 
+-    ament_export_dependencies(rosidl_default_runtime)
++    # The exported data conversion library links these imported targets. Export
++    # their packages as well so isolated-install consumers resolve full library
++    # paths instead of falling back to bare -l names.
++    ament_export_dependencies(
++        rosidl_default_runtime fpsdk_common fixposition_driver_lib)
+ 
+     rosidl_get_typesupport_target(cpp_typesupport_target "${PROJECT_NAME}" "rosidl_typesupport_cpp")
+ 

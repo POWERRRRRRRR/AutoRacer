@@ -1,0 +1,8 @@
+{
+  "environment": "carmaker",
+  "vehicle": "hooke2-pandar40",
+  "route": "tm99-downhill",
+  "localization": "fusion",
+  "profile": "cap10",
+  "scope": "smoke"
+}

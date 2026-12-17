@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "contract": "TM99_HOOKE2_PANDAR40_RUNTIME_SENSOR_V1",
+  "role": "competition_vehicle_runtime_observation_contract",
+  "pointcloud_topic": "/sensing/lidar/concatenated/pointcloud",
+  "pointcloud_frame_id": "base_link",
+  "pointcloud_fields": [
+    "x",
+    "y",
+    "z",
+    "intensity",
+    "return_type",
+    "channel"
+  ],
+  "point_step": 16,
+  "lidar_model": "Pandar40P",
+  "lidar_beams_n": "1200 40",
+  "lidar_beam_rays": "1 1",
+  "lidar_profile_sha256": "7adfb3bb53babeba3743f3f7ea28d3de0064f53d8cc9ef3285ae620916c08d0b",
+  "cm_lidar_beam_profile_sha256": "7adfb3bb53babeba3743f3f7ea28d3de0064f53d8cc9ef3285ae620916c08d0b",
+  "cm_lidar_pos_base_m": "1.90 0 1.384",
+  "cm_lidar_rpy_base_deg": "0 0 90",
+  "cm_lidar_max_range_m": "200.0",
+  "cm_lidar_yaw_deg": "90.0",
+  "cm_lidar_intensity_scale": "0.03125",
+  "cm_lidar_stamp_offset_sec": "0.0",
+  "source_vehicle": "SimProject_TianmenRace/Data/Vehicle/AutoracerCollection_UrbanSensorCar",
+  "source_vehicle_sha256": "35f87a7646f2a0613db38780734484b0ae3ae02c5f331c41f71c2ff060bc7d85",
+  "source_profile": "SimProject_TianmenRace/Data/Sensor/LidarRSI_Pandar40"
+}

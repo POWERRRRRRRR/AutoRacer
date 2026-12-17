@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+D=/srv/zjs-dev/runtime/autoracer-20261216
+export PATH="$D/tools/usr/bin:$PATH" LD_LIBRARY_PATH="$D/tools/lib/x86_64-linux-gnu:$D/tools/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH"
+export ROS_DOMAIN_ID=196 ROS_LOCALHOST_ONLY=1
+export PILOT_GUI_RUN_ROOT="$CM_MIGRATION_RUN/results"
+echo "session=$CM_MIGRATION_RUN"
+exec "$@"

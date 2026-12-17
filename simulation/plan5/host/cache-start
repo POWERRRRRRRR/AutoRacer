@@ -1,0 +1,7 @@
+#!/bin/bash
+set -euo pipefail
+D=$(dirname "$(readlink -f "$0")")
+if (cd "$D"; sha256sum --check --status road.sha256); then
+    cp -p "$D"/../../cache/*.roadgeo "$CM_MIGRATION_RUN/road_cache/"
+fi
+exec "$D/display" "$@"

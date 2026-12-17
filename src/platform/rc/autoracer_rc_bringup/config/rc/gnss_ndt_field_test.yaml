@@ -1,0 +1,45 @@
+# Observation/recording settings only. No localization algorithm overrides.
+localization_mode: ndt_gnss_fusion
+status_period_sec: 1.0
+sensor_age_sec: 1.0
+diagnostic_age_sec: 3.0
+reserved_disk_bytes: 10737418240
+split_bytes: 2147483648
+topics:
+  - /sensing/lidar/raw/pointcloud
+  - /sensing/lidar/concatenated/pointcloud
+  - /sensing/imu/raw/imu_data
+  - /sensing/imu/imu_data
+  - /g90/raw/nmea_sentence
+  - /g90/fix
+  - /g90/autoware_orientation
+  - /sensing/gnss/pose
+  - /sensing/gnss/pose_with_covariance
+  - /sensing/gnss/fixed
+  - /vehicle/status/velocity_status
+  - /vehicle/status/steering_status
+  - /vehicle/status/control_mode
+  - /localization/pose_estimator/ndt_scan_matcher/pose_with_covariance
+  - /localization/pose_estimator/pose_with_covariance
+  - /localization/pose_estimator/pose_covariance_modifier_node/selected_pose_type
+  - /localization/pose_estimator/pose_covariance_modifier_node/debug/gnss_position_stddev
+  - /localization/pose_estimator/pose_covariance_modifier_node/debug/ndt_position_stddev
+  - /localization/pose_estimator/pose_covariance_modifier_node/debug/gnss_ndt_cross_source_nis
+  - /localization/pose_estimator/transform_probability
+  - /localization/pose_estimator/nearest_voxel_transformation_likelihood
+  - /localization/pose_estimator/iteration_num
+  - /localization/pose_estimator/exe_time_ms
+  - /localization/pose_estimator/initial_to_result_distance
+  - /localization/pose_twist_fusion_filter/debug/gnss_position_correction
+  - /localization/pose_twist_fusion_filter/kinematic_state
+  - /localization/kinematic_state
+  - /localization/pose_with_covariance
+  - /localization/twist_estimator/twist_with_covariance
+  - /localization/acceleration
+  - /api/localization/initialization_state
+  - /initialpose3d
+  - /map/map_projector_info
+  - /tf
+  - /tf_static
+  - /diagnostics
+  - /rosout

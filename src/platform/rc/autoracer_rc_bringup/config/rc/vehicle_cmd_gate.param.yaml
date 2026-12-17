@@ -1,0 +1,42 @@
+/**:
+  ros__parameters:
+    # This tracked file is a fail-closed structural/emergency template, not a
+    # runnable nominal profile. The formal entry replaces every field under
+    # nominal/on_transition from the active driving_profiles.yaml block in a
+    # session-only copy. A zero vel_lim prevents direct use as a run profile.
+    update_rate: 33.333333
+    system_emergency_heartbeat_timeout: 0.5
+    use_emergency_handling: true
+    check_external_emergency_heartbeat: false
+    enable_cmd_limit_filter: true
+    filter_activated_count_threshold: 5
+    filter_activated_velocity_threshold: 1.0
+    external_emergency_stop_heartbeat_timeout: 0.0
+    stop_hold_acceleration: -1.5
+    emergency_acceleration: -2.4
+    moderate_stop_service_acceleration: -1.5
+    stop_check_duration: 1.0
+    nominal:
+      vel_lim: 0.0
+      # Placeholder interpolation domain; replaced before every formal run.
+      reference_speed_points: [0.0, 1.0, 3.0, 5.0]
+      steer_cmd_lim: [0.349, 0.349, 0.349, 0.349]
+      steer_rate_lim_for_steer_cmd: [0.9, 0.9, 0.9, 0.8]
+      lon_acc_lim_for_lon_vel: [0.6, 0.6, 0.6, 0.6]
+      lon_jerk_lim_for_lon_acc: [8.0, 5.0, 4.0, 3.0]
+      lat_acc_lim_for_steer_cmd: [2.0, 2.0, 1.8, 1.6]
+      lat_jerk_lim_for_steer_cmd: [7.0, 7.0, 6.0, 5.0]
+      lat_jerk_lim_for_steer_rate: 10.0
+      steer_cmd_diff_lim_from_current_steer: [0.349, 0.349, 0.349, 0.349]
+    on_transition:
+      vel_lim: 0.0
+      # Placeholder interpolation domain; replaced before every formal run.
+      reference_speed_points: [0.0, 1.0, 3.0, 5.0]
+      steer_cmd_lim: [0.349, 0.349, 0.349, 0.349]
+      steer_rate_lim_for_steer_cmd: [0.9, 0.9, 0.9, 0.8]
+      lon_acc_lim_for_lon_vel: [0.6, 0.6, 0.6, 0.6]
+      lon_jerk_lim_for_lon_acc: [8.0, 5.0, 4.0, 3.0]
+      lat_acc_lim_for_steer_cmd: [2.0, 2.0, 1.8, 1.6]
+      lat_jerk_lim_for_steer_cmd: [7.0, 7.0, 6.0, 5.0]
+      lat_jerk_lim_for_steer_rate: 10.0
+      steer_cmd_diff_lim_from_current_steer: [0.349, 0.349, 0.349, 0.349]

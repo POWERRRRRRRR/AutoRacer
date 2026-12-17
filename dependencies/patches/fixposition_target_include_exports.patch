@@ -1,0 +1,15 @@
+--- a/src/whale_components/hardware_drivers/gnss/fixposition_driver/fixposition_driver_lib/CMakeLists.txt
++++ b/src/whale_components/hardware_drivers/gnss/fixposition_driver/fixposition_driver_lib/CMakeLists.txt
+@@ -38,6 +38,12 @@ add_library(
+   src/params.cpp
+ )
+ 
++target_include_directories(${PROJECT_NAME}
++  PUBLIC
++    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
++    $<INSTALL_INTERFACE:include>
++)
++
+ target_link_libraries(${PROJECT_NAME} ${Boost_LIBRARIES} ${fpsdk_common_LIBRARIES} pthread)
+ 
+ 

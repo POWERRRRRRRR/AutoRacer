@@ -1,0 +1,25 @@
+race_runtime_manager:
+  ros__parameters:
+    update_rate_hz: 20.0
+    auto_start: true
+    startup_timeout_sec: 90.0
+    localization_timeout_sec: 0.20
+    require_ndt_pose_health: true
+
+    # Receipt time is the true transport/processing heartbeat. Keep the
+    # already-qualified 1.00 s outage response unchanged.
+    ndt_pose_timeout_sec: 1.00
+
+    # Source time includes one 10 Hz scan period plus matcher processing. The
+    # V110 full-route failure recorded receipt_age=0.899 s while source_age was
+    # 1.00000000000045 s and a healthy NDT output arrived 0.05 s later. A
+    # separate 1.10 s source-age budget prevents double-counting that latency;
+    # newly delivered stale observations are still rejected independently.
+    ndt_pose_source_timeout_sec: 1.10
+
+    trajectory_timeout_sec: 0.35
+    control_timeout_sec: 0.20
+    vehicle_status_timeout_sec: 0.25
+    stop_speed_mps: 0.10
+    service_retry_sec: 0.25
+    emergency_acceleration_mps2: -2.4

@@ -1,0 +1,57 @@
+/**:
+  ros__parameters:
+    # Conventional one-EKF loose coupling at the measurement boundary:
+    # NDT contributes x/y/yaw unchanged; qualified GNSS contributes x/y only.
+    fusion_policy: ndt_primary_position
+    gnss_position_updates_enabled: true
+    gnss_height_updates_enabled: false
+
+    threshold_gnss_stddev_yaw_deg_max: 0.35
+    threshold_gnss_stddev_z_max: 1.8
+    threshold_gnss_stddev_xy_bound_lower: 0.1
+    threshold_gnss_stddev_xy_bound_upper: 1.5
+    ndt_std_dev_bound_lower: 0.14
+    ndt_std_dev_bound_upper: 0.30
+
+    # GNSS freshness remains frozen at 0.35 s. NDT has a separate source-age
+    # budget because scan matching adds computation latency; 1.0 s matches the
+    # already-frozen 50-step/50 Hz delayed-state horizon and runtime health gate.
+    gnss_pose_timeout_sec: 0.35
+    ndt_pose_timeout_sec: 1.0
+    gnss_subscription_qos_depth: 1
+
+    # Preserve the exact receiver solution state instead of inferring FIX,
+    # FLOAT, PSRDIFF or NO_FIX from covariance alone. The status and pose must
+    # refer to the same source timestamp. State floors remain frozen from V108.
+    gnss_quality_status_required: true
+    gnss_quality_status_max_stamp_delta_sec: 0.05
+    gnss_allow_rtk_float: true
+    gnss_allow_spp: true
+    gnss_rtk_fixed_stddev_floor_m: 0.10
+    gnss_rtk_float_stddev_floor_m: 0.45
+    gnss_spp_stddev_floor_m: 0.55
+
+    gnss_position_only_yaw_variance: 1000000.0
+    gnss_height_disabled_variance_m2: 1000000.0
+    gnss_ndt_max_stamp_delta_sec: 0.15
+    gnss_require_fresh_time_aligned_ndt: true
+    gnss_height_require_fresh_time_aligned_ndt: true
+    gnss_ndt_motion_compensate_innovation: true
+    gnss_ndt_xy_innovation_max_m: 3.0
+    gnss_ndt_robust_soft_gate_scale_m: 0.0
+    gnss_ndt_cross_source_nis_soft_gate: 5.991464547107979
+    gnss_ndt_cross_source_nis_hard_gate: 13.815510557964274
+    gnss_ndt_causal_conflict_filter_enabled: false
+
+    # No GNSS-only mode. Loss of NDT is handled by the independent runtime MRM.
+    gnss_ndt_trusted_outage_bridge_enabled: false
+    gnss_ndt_trusted_outage_max_sec: 0.0
+    gnss_ndt_trusted_outage_warmup_count: 0
+    gnss_ndt_trusted_outage_minimum_agreement_count: 0
+    gnss_ndt_trusted_outage_agreement_m: 0.0
+    gnss_ndt_trusted_outage_agreement_nis: 0.0
+    gnss_ndt_trusted_outage_prediction_error_max_m: 0.0
+    gnss_ndt_trusted_outage_reset_gap_sec: 0.0
+    gnss_ndt_trusted_outage_uncertainty_growth_m_per_sec: 0.0
+
+    enable_debug_topics: true

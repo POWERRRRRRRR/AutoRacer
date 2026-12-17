@@ -1,0 +1,99 @@
+# This is the only operator-edited source for nominal fixed-route dynamics.
+# Menu 8 produces evidence-only candidates; values enter this file only after
+# human review. Menu 7 materializes every runtime consumer from the active,
+# approved profile and rejects any inconsistent or geometrically infeasible run.
+schema_version: 4
+active_profile_id: wangu_asphalt_20260907
+
+# Locked firmware identity and retained conservative RC command envelope. The 0xA1 protocol cannot attest the flashed
+# Git SHA, so the operator must keep this declaration aligned with the device.
+firmware_contract:
+  repository: "https://github.com/XM-LEES/RCCar-Firmware.git"
+  branch: "feature/symmetric-speed-control"
+  commit: "d31c6046234caa785f5ed5aa391b7fe0b16fb9c9"
+  minimum_nonzero_speed_mps: 0.3
+  maximum_forward_speed_mps: 10.0
+  maximum_reverse_speed_mps: 3.0
+  # Host command budget retained from the former slew limit. The new firmware
+  # uses ESC PID and does not impose a 4 m/s² speed-target slew.
+  longitudinal_command_envelope_mps2: 4.0
+  steering_target_slew_radps: 0.9
+  protocol_steering_full_scale_rad: 0.349
+
+# Vehicle-wide geometry and the approved nominal steering command contract.
+# The steering value is not rewritten from dynamic circle-test estimates.
+vehicle_calibration:
+  wheel_base_m: 0.600
+  max_steering_tire_angle_rad: 0.349
+
+profiles:
+  wangu_asphalt_20260907:
+    display_name: "Wangu Asphalt — Measured Envelope"
+    approved: true
+    surface: "wangu_asphalt_20260907"
+    evidence:
+      # These Episodes were driven with b4ee as confirmed by the operator. Their
+      # original manifests contain the helper's then-stale 997d declaration;
+      # 0xA1 telemetry itself cannot attest either Git identity.
+      firmware_commit: "b4ee2191b6722500a94b4a65ce5e85bbfc94b607"
+      firmware_identity_basis: "operator-confirmed flash; protocol does not attest SHA"
+      episode_ids:
+        - "20260907T220419+0800"
+        - "20260907T222108+0800"
+      # Human-reviewed working capabilities supported by the repeated runs.
+      # They are not commands and are not claims of the physical maxima.
+      demonstrated_speed_mps: 4.30
+      demonstrated_longitudinal_accel_mps2: 2.50
+      demonstrated_braking_decel_mps2: 1.20
+      demonstrated_lateral_accel_mps2: 2.40
+      # Dynamic equivalents inferred from Hall speed and HIPNUC yaw rate during
+      # low-speed full-lock circles. They remain diagnostic evidence and must
+      # never become a runtime limit or replace max_steering_tire_angle_rad.
+      dynamic_steering_evidence:
+        method: "low-speed full-lock median atan(wheel_base * abs(yaw_rate) / speed)"
+        positive_left_equivalent_steering_rad: 0.237
+        negative_right_equivalent_steering_rad: 0.227
+        permitted_use: "diagnostic evidence only"
+
+    # Values used to generate the route and Planning arguments. maximum_speed
+    # is this profile's current authorized run value, not a product-wide limit.
+    operating:
+      # User-approved slow-test ceiling (2026-12-10); not an indoor capability measurement.
+      maximum_speed_mps: 0.50
+      # Must be at least the firmware's minimum nonzero controllable speed.
+      departure_speed_mps: 0.30
+      max_lateral_accel_mps2: 1.00
+      # Zero disables the optional yaw-rate speed constraint.
+      max_course_yaw_rate_radps: 0.0
+      max_accel_mps2: 2.00
+      max_decel_mps2: -1.00
+      command_latency_sec: 0.20
+      # Core route lookahead extension, not an obstacle stand-off distance.
+      stopping_margin_m: 5.00
+      # RC obstacle reserve beyond footprint clearance, latency and braking distance.
+      # Initial 0.5 m/s indoor test setting; not a measured braking guarantee.
+      obstacle_stop_reserve_m: 0.30
+
+    # Nominal Controller bounds and dynamics. Control gains not listed here
+    # remain controller tuning, not an independent vehicle safety envelope.
+    controller:
+      mpc_acceleration_limit_mps2: 2.50
+      steering_input_delay_sec: 0.24
+      steering_time_constant_sec: 0.27
+      maximum_steering_rate_radps: 0.85
+      longitudinal_max_accel_mps2: 2.50
+      longitudinal_min_accel_mps2: -1.20
+      longitudinal_max_jerk_mps3: 2.0
+      longitudinal_min_jerk_mps3: -2.0
+      maximum_acceleration_command_rate_mps3: 4.0
+      longitudinal_delay_compensation_sec: 0.17
+
+    # Nominal vehicle_cmd_gate filter envelope. Emergency stopping, heartbeat,
+    # freshness and state-machine values remain fixed in the tracked template.
+    command_gate:
+      maximum_steering_rate_radps: 0.90
+      maximum_longitudinal_accel_mps2: 2.50
+      maximum_longitudinal_jerk_mps3: 3.0
+      maximum_lateral_accel_mps2: 2.40
+      maximum_lateral_jerk_mps3: 5.0
+      maximum_lateral_jerk_for_steering_rate_mps3: 10.0

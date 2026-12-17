@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<launch>
+  <arg name="brand" default="0" description="SocketCAN = 0"/>
+  <arg name="channel_id" />
+  <arg name="interface" default="0" description="interface: NATIVE = 0, VIRTUAL = 1, SLCAN = 2" />
+  <arg name="baudrate" description="Expected host-configured link speed" />
+  <arg name="frame_id" default="can_driver" />
+  <arg name="can_rx_topic" />
+  <arg name="can_tx_topic" />
+
+  <node pkg="can_driver" exec="can_driver" name="can_driver0" output="screen">
+    <param name="brand" value="$(var brand)" />
+    <param name="channel_id" value="$(var channel_id)" />
+    <param name="interface" value="$(var interface)" />
+    <param name="baudrate" value="$(var baudrate)" />
+    <param name="frame_id" value="$(var frame_id)" />
+    <param name="can_rx_topic" value="$(var can_rx_topic)" />
+    <param name="can_tx_topic" value="$(var can_tx_topic)" />
+  </node>
+</launch>

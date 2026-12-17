@@ -1,0 +1,81 @@
+{
+  "schema_version": 2,
+  "publication_status": "PUBLISHED",
+  "autonomous_driving_approved": true,
+  "map_id": "rc_site2_20261124_lio_v1",
+  "route_id": "rc_site2_20261124_lio_v1",
+  "frame_id": "map",
+  "map": {
+    "id": "rc_site2_20261124_lio_v1",
+    "input_contract_sha256": "87ab449ffc663b9bce2edadc7ec363f3d4d5a648ed8559059a8dd0172932731b",
+    "pointcloud_map_metadata_sha256": "34e07fcdbd8480a7fa929f713b54039a0de53c073eb6fd48c955b935e7df5ada",
+    "release_manifest_sha256": "310d5b6291abae6456c02233121dd7b8243320b131c55d52e4b819710dd24139",
+    "map_projector_info_sha256": "351650c1ef1eb56b04e4e7d638065ce8d81b2ea89e75f7fb693e4e15d4c97da2"
+  },
+  "assets": {
+    "course.csv": {
+      "sha256": "94cda6ea6c1b852d60780d5c19dc562ab647f0c94b7ac507121aadb7d1af5cc2",
+      "rows": 4984
+    }
+  },
+  "validation": {
+    "status": "PASS",
+    "runtime_contract": "fixed_route_v1",
+    "scope": "Offline geometry, speed envelope and file binding",
+    "checks": {
+      "finite": true,
+      "s_strictly_increasing": true,
+      "positive_offsets": true,
+      "speed_bounded": true,
+      "terminal_stop": true,
+      "target_accel_matches_velocity": true,
+      "geometry": true,
+      "forward_tangent": true,
+      "station": true
+    },
+    "metrics": {
+      "point_count": 4984,
+      "course_length_m": 996.69018463,
+      "maximum_abs_curvature_per_m": 0.5133187477423153,
+      "minimum_radius_m": 1.9481073005772962,
+      "required_maximum_steering_rad": 0.29877199523515174,
+      "nominal_max_steering_rad": 0.349,
+      "limiting_s_m": 332.0303119902031
+    }
+  },
+  "speed_profile": {
+    "max_speed_mps": 4.3,
+    "status": "USER_APPROVED_LOW_SPEED_VALIDATION",
+    "profile_id": "wangu_asphalt_20260907",
+    "runtime_profile": "wangu_asphalt_20260907"
+  },
+  "provenance": "e68a15ea65c666a13febda37fd708c3c804bec7972f30e2642c550e982544338",
+  "offsets": "2.00 m operator-selected route reference on each side; physical road edges unmeasured.",
+  "published_at": "2026-11-26T10:20:59.800378+08:00",
+  "publication_scope": "GNSS_NDT_STAGE1_AND_MENU7_FIXED_ROUTE_FIELD_VALIDATION",
+  "approval": {
+    "decision": "USER_APPROVED_MENU7_FIXED_ROUTE_FIELD_VALIDATION",
+    "approved_at": "2026-11-25T16:26:11.287969+08:00",
+    "operator_instruction": "不用改，就按这个来。直接发布。",
+    "max_speed_mps": 4.3,
+    "profile_id": "wangu_asphalt_20260907",
+    "profile_config_sha256": "96ebfdfcbf6c2c4a4340a009534965891a36ab3122b5e6ce44a3becde1ef40a4"
+  },
+  "geometry": {
+    "course_length_m": 996.69018463,
+    "point_count": 4984,
+    "route_type": "open traversal in recorded order, endpoints preserved"
+  },
+  "limitations": [
+    "The 2.00 m left and right route-reference offsets are unmeasured.",
+    "Speed tables do not account for speed bumps.",
+    "On-vehicle tracking has not been validated for these assets."
+  ],
+  "boundary_revision": {
+    "updated_at": "2026-11-26T10:20:59.800378+08:00",
+    "left_offset_m": 2.0,
+    "right_offset_m": 2.0,
+    "basis": "Operator-selected route-reference offsets; physical road edges unmeasured.",
+    "previous_course_sha256": "9141395e0a4e7ec26d45e8659cd996d019675e763c3d4ef65d34f5adbd0b5484"
+  }
+}

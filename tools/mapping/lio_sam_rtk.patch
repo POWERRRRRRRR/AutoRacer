@@ -1,0 +1,74 @@
+diff --git a/src/mapOptmization.cpp b/src/mapOptmization.cpp
+index 1fa4451..8dc2587 100644
+--- a/src/mapOptmization.cpp
++++ b/src/mapOptmization.cpp
+@@ -5,6 +5,7 @@
+ #include <gtsam/geometry/Pose3.h>
+ #include <gtsam/slam/PriorFactor.h>
+ #include <gtsam/slam/BetweenFactor.h>
++#include <gtsam/slam/PoseRotationPrior.h>
+ #include <gtsam/navigation/GPSFactor.h>
+ #include <gtsam/navigation/ImuFactor.h>
+ #include <gtsam/navigation/CombinedImuFactor.h>
+@@ -1411,10 +1412,6 @@ public:
+                 return;
+         }
+ 
+-        // pose covariance small, no need to correct
+-        if (poseCovariance(3,3) < poseCovThreshold && poseCovariance(4,4) < poseCovThreshold)
+-            return;
+-
+         // last gps position
+         static PointType lastGPSPoint;
+ 
+@@ -1459,17 +1456,48 @@ public:
+                 curGPSPoint.x = gps_x;
+                 curGPSPoint.y = gps_y;
+                 curGPSPoint.z = gps_z;
+-                if (pointDistance(curGPSPoint, lastGPSPoint) < 5.0)
++                if (pointDistance(curGPSPoint, lastGPSPoint) < 1.0)
+                     continue;
+                 else
+                     lastGPSPoint = curGPSPoint;
+ 
+                 gtsam::Vector Vector3(3);
+-                Vector3 << max(noise_x, 1.0f), max(noise_y, 1.0f), max(noise_z, 1.0f);
++                // Preserve RTK GST covariance instead of applying the upstream
++                // one-metre variance floor.
++                Vector3 << max(noise_x, 1e-4f), max(noise_y, 1e-4f),
++                    max(noise_z, 1e-4f);
+                 noiseModel::Diagonal::shared_ptr gps_noise = noiseModel::Diagonal::Variances(Vector3);
+                 gtsam::GPSFactor gps_factor(cloudKeyPoses3D->size(), gtsam::Point3(gps_x, gps_y, gps_z), gps_noise);
+                 gtSAMgraph.add(gps_factor);
+ 
++                tf2::Quaternion headingQuaternion;
++                tf2::fromMsg(thisGPS.pose.pose.orientation, headingQuaternion);
++                double headingRoll;
++                double headingPitch;
++                double headingYaw;
++                tf2::Matrix3x3(headingQuaternion).getRPY(
++                    headingRoll, headingPitch, headingYaw);
++                double headingVariance = thisGPS.pose.covariance[35];
++                if (std::isfinite(headingRoll) &&
++                    std::isfinite(headingPitch) &&
++                    std::isfinite(headingYaw) &&
++                    std::isfinite(headingVariance) &&
++                    headingVariance > 0.0)
++                {
++                    gtsam::Vector headingVariances(3);
++                    headingVariances << M_PI * M_PI, M_PI * M_PI,
++                        max(headingVariance, 1e-4);
++                    noiseModel::Diagonal::shared_ptr headingNoise =
++                        noiseModel::Diagonal::Variances(headingVariances);
++                    gtsam::Rot3 headingRotation = gtsam::Rot3::RzRyRx(
++                        headingRoll, headingPitch, headingYaw);
++                    gtSAMgraph.add(
++                        PoseRotationPrior<Pose3>(
++                            cloudKeyPoses3D->size(),
++                            headingRotation,
++                            headingNoise));
++                }
++
+                 aLoopIsClosed = true;
+                 break;
+             }

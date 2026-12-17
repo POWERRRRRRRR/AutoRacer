@@ -1,0 +1,16 @@
+<library path="autoracer_rc_visualization_plugins">
+  <class
+    name="autoracer_rc_visualization/RuntimePanel"
+    type="autoracer_rc_visualization::RcRuntimePanel"
+    base_class_type="rviz_common::Panel">
+    <description>Read-only RC localization, planning, vehicle, runtime, and GNSS status.</description>
+  </class>
+
+  <class
+    name="autoracer_rc_visualization/Trajectory"
+    type="autoracer_rc_visualization::TrajectoryDisplay"
+    base_class_type="rviz_common::Display">
+    <description>Direct read-only display for autoware_planning_msgs/Trajectory.</description>
+    <message_type>autoware_planning_msgs/msg/Trajectory</message_type>
+  </class>
+</library>

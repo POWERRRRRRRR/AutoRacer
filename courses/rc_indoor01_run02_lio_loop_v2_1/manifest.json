@@ -1,0 +1,89 @@
+{
+  "allowed_localization_modes": [
+    "ndt_only"
+  ],
+  "approval": {
+    "decision": "USER_APPROVED_FOR_LOW_SPEED_REAL_VEHICLE_VALIDATION",
+    "route_candidate": "route",
+    "route_type": "finite_local_route",
+    "speed_upper_bound_mps": 0.5,
+    "stops_after_one_lap": false,
+    "terminal_stop": true
+  },
+  "assets": {
+    "course.csv": {
+      "rows": 400,
+      "sha256": "2e048f3382a975627f5a4a38925da4bd9b35c7722b0348e683f011a963ec7c24"
+    }
+  },
+  "frame_id": "map",
+  "geometry": {
+    "boundaries": {
+      "both_supported": 400,
+      "meaning": "Reprojected fixed navigation corridor, including labeled virtual restrictions; source physical observations preserved in evidence",
+      "pcd_sha256": "5864c2aa8092c1261536a9b4ecd676863a83fab181ea86562d0b459b23639257",
+      "sha256": "c0ae18c5a20f53a9a350c6ec689904eb96bdb37e18154a2cfb8d6ca9c0ec4972",
+      "status": "COMPLETE_NAVIGATION_CORRIDOR"
+    },
+    "course_length_m": 39.8795257616
+  },
+  "limitations": [
+    "Closed-course field validation only, approved speed cap 0.5 m/s.",
+    "Local metric map: manually initialize position and heading; GNSS modes are prohibited.",
+    "Source seal status remains unchanged; source segment review is separate evidence.",
+    "Boundary offsets include explicitly labeled virtual navigation restrictions.",
+    "No live localization, full-route avoidance or stopping-distance guarantee."
+  ],
+  "map": {
+    "id": "rc_indoor01_run02_lio_loop_v2_1",
+    "input_contract_sha256": "7d553cc79010d5b6201e29e02c4446ed5d260d473cb6c113eb060165ae02d635",
+    "map_projector_info_sha256": "a6fb6af33e164e61a075f9a79eeffa5eca3ead4435dc3de49e811525175b8307",
+    "pointcloud_map_metadata_sha256": "63a5477bfaf6ddb497ce47b3268695976466c7578521c79677420fbdfef4ef70",
+    "release_manifest_sha256": "69014006fadfeb2168d1b31dc3662bbc127588043942137ad357834fe769f912"
+  },
+  "map_id": "rc_indoor01_run02_lio_loop_v2_1",
+  "publication_status": "PUBLISHED",
+  "published_at": "2026-12-10T16:08:20+08:00",
+  "schema_version": 2,
+  "speed_profile": {
+    "max_speed_mps": 0.5,
+    "runtime_profile": "indoor_ndt_only_0.5mps",
+    "status": "USER_APPROVED_LOW_SPEED_VALIDATION"
+  },
+  "validation": {
+    "checks": {
+      "exact_installed_grid_collision_free": true,
+      "finite": true,
+      "full_source_pointcloud_preserved": true,
+      "nominal_steering": true,
+      "positive_offsets": true,
+      "s_strictly_increasing": true,
+      "speed_bounded": true,
+      "terminal_stop": true
+    },
+    "metrics": {
+      "body": {
+        "clearance": 0.1,
+        "front": 0.75,
+        "rear": 0.13,
+        "swept_margin": 0.01,
+        "width": 0.6
+      },
+      "dense_samples": 3989,
+      "minimum_navigation_offsets_m": [
+        0.435,
+        0.5175
+      ],
+      "minimum_xy_point_spacing_m": 0.07952414010963704,
+      "point_count": 400,
+      "required_max_steering_rad": 0.3394033885971587,
+      "route_length_m": 39.8795257616,
+      "runtime_collision_library_sha256": "06b18c22f41283d6a94a4505ac9a5de07e919f92cf061c2cc8d1421f855aab5b",
+      "static_conflicts": 0,
+      "steering_limit_rad": 0.349
+    },
+    "runtime_contract": "fixed_route_v1",
+    "status": "PASS"
+  },
+  "version": "rc_local_fixed_route_v1_published"
+}

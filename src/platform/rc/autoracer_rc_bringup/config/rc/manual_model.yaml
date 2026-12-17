@@ -1,0 +1,37 @@
+schema_version: 1
+mode: manual_model
+topics:
+  lidar: /sensing/lidar/raw/pointcloud
+  imu: /sensing/imu/raw/imu_data
+  chassis: /vehicle/status/chassis_telemetry
+  command_trace: /vehicle/status/chassis_command_trace
+frames:
+  lidar: lidar_top
+  imu: imu_link
+  chassis: base_link
+preflight:
+  topic_freshness_sec: 0.5
+  sensor_disconnect_timeout_sec: 3.0
+  rate_window_seconds: 3.0
+  minimum_imu_rate_hz: 90.0
+  minimum_chassis_rate_hz: 15.0
+  minimum_lidar_rate_hz: 8.0
+  stationary_baseline_seconds: 3.0
+  stationary_speed_mps: 0.05
+  maximum_stationary_gravity_error_mps2: 0.50
+  maximum_stationary_accel_stddev_mps2: 0.20
+  maximum_stationary_gyro_stddev_radps: 0.05
+  maximum_imu_gap_sec: 0.05
+recording:
+  storage_id: sqlite3
+  split_bytes: 2147483648
+  cache_bytes: 268435456
+  reserved_free_bytes: 10737418240
+vehicle:
+  gravity_mps2: 9.80665
+  wheel_base_m: 0.600
+  imu_translation_base_m: [0.200, 0.000, 0.240]
+  imu_rotation_rpy_rad: [0.0, 0.0, 0.0]
+analysis:
+  baseline_seconds: 3.0
+  recorder_startup_margin_seconds: 2.0
