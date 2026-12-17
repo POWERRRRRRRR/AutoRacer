@@ -2,6 +2,12 @@ Licenses.dat
 __pycache__/
 *.py[cod]
 *.sqlite3*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
 /dist/
 /data/
 /maps/
@@ -12,12 +18,22 @@ __pycache__/
 /log/
 .pytest_cache/
 *.db3
+*.db3-*
 *.bag
 *.mcap
 *.pem
 *.key
+*.p12
+*.pfx
+.ssh/
+id_rsa
+id_ed25519
+id_ecdsa
+.netrc
 .env
+.env.*
 *.env
-!defaults.env
+!/.env.example
+!/defaults.env
 
 /vendor_ws_full/
