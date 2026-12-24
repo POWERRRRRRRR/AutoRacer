@@ -6,7 +6,7 @@ BASE = Path("/srv/zjs-dev/runtime/autoracer-20261216")
 SESSIONS = BASE.parent / "carmaker-recovery-20261113"
 ROOT = BASE / "managed"
 # The installed product declares its capabilities even without a Git checkout.
-PIX_EXPERIMENT = False
+PIX_EXPERIMENT = True
 PIX_FILES = (
     "src/core/autoracer_control/include/autoracer_control/feedback.hpp",
     "src/core/autoracer_control/include/autoracer_control/reference.hpp",
