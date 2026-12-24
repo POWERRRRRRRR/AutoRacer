@@ -104,7 +104,7 @@ def external_command(root, args):
 def run_external(args):
     require(args and args[0] in ("pix", "indoor", "stage"), "未知模拟任务")
     require(args[0] != "pix" or plan5.PIX_EXPERIMENT,
-            "PIX 仅适用于 experiment/tm99-racing 的产品包，请切换分支并绑定对应安装")
+            "PIX 需要 tm99-racing 产品包，请使用 dev 的开发版并绑定对应安装")
     root = installed()
     return subprocess.call(external_command(root, args), cwd=root)
 

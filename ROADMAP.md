@@ -7,7 +7,9 @@
 
 **怎样判断进展**　先解决影响安全完赛的故障，再验证同一版本能否稳定完赛，最后比较合格全程的用时。每轮交接写明要解决的具体问题、基线与候选、改善和退步、仍未通过的检查。保留失败和未启动记录。峰值速度、单段最快时间和局部测试通过数都不能代替全程成绩。
 
-**当前工作包 · 用 Git 隔离竞速实验**　按[仓库结构](ARCHITECTURE.md#repositories)保留原 ROS 2 启动链，标准版本不带 PIX 专用算法，实验版保留全部竞速实现。Sim 仅用本地 Git，桌面入口指向 NVMe。输入为产品 `main b6d1857`、分仓前 `a6d47d9`、分仓后 `dev d4965f2` 和 Sim `4377b18`。先核对来源与依赖，分离两种产品版本，再复验原启动链、标准包、实验包与故障拒绝。保留历史及运行资产。本轮已允许两个仓库的本地提交、创建实验分支及验收后快进本地分支。不推送、不连接设备、不批准实车运行。
+**当前工作包 · 统一开发分支与仿真绑定**　按[仓库结构](ARCHITECTURE.md#repositories)，`dev` 已快进到竞速提交 `b46078a`，`main` 保留 `12061cc`。分仓前快照由本地标签 `tm99-before-unification-20261224` 保留。本地只维护两个产品分支，Sim 仍为本地单分支。两仓各允许一次本地提交，不推送。重建 RC 和完整产品，复核冻结算法、Sim 默认选择与产品绑定，拒绝错版和缺项。证据在 `dist/dev-sync-fYPH4R6s/`，以 `versions.json` 记录完成步骤。随后在 B1 隔离目录验证 CARLA 接入，不连接实车。
+
+**迁移后复跑（2026-12-25）**　B1 使用 CarMaker 和冻结竞速代码 `b46078a` 重跑 TM99 全程，42,634 拍驾驶记录与原版一致。首次评分缺少历史资产，补齐两份评分输入和回放对照路线后用原始记录重评，25 项通过。证据见 `dist/hooke-migration-y4BaNkbG/report.html` 和同目录的 `drive-comparison.json`。仅限该冻结工况。下方保留当时的分仓核查记录。
 
 **本机分支复验（2026-12-25）**　相对 `d4965f2` 保留两种底盘、启动与任务文件。用 `bash scripts/build_product.sh --rc`、`bash scripts/build_product.sh` 从空产品目录构建，按 `./AutoRacer verify rc`、`./AutoRacer verify full` 和 `./AutoRacer verify delivery` 核对。标准版 Plan 5 摘要前缀 `4546cb08`，实验版 `9ee91c0f`。补齐 419 个 RC 输入后，标准安装 51 项通过。实验安装 325 项通过、12 项可选测试跳过，Core 另有 Python 18 项和 C++ 3 项通过。`sim pix prepare --max-kmh 60` 四份速度表与 `prepare-series-s5bmmdjb` 完全一致。21,305 个采样点的 PP7 摘要前缀 `b7b5fbf7aa3d`。独立复核发现的启动中途重新绑定和缺少正式模块仍可激活已加拒绝测试。用 `python3 -B -S -m unittest tests.test_repository.SeparateSimulator` 和 Sim 的 `python3 -I -B -S tests/test_install.py` 复测。本机两仓证据在 `dist/branches-NDjjpoFa/`，实际安装及各项结果查 `versions.json`。未验证新 B1 构建、完整闭环、真实 CARLA 及实车。回退按[仓库结构](ARCHITECTURE.md#repositories)选对应提交与安装，保留原记录。
 

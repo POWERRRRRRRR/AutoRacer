@@ -201,8 +201,10 @@ class SeparateSimulator(unittest.TestCase):
                 installed.return_value = ROOT
                 simulation.run_external(["pix", "prepare"])
                 execute.assert_called_once_with(simulation.external_command(ROOT, ["pix", "prepare"]), cwd=ROOT)
-            else:
-                with self.assertRaisesRegex(Invalid, "experiment/tm99-racing"):
+                execute.reset_mock()
+                installed.reset_mock()
+            with patch.object(plan5, "PIX_EXPERIMENT", False):
+                with self.assertRaisesRegex(Invalid, "tm99-racing 产品包"):
                     simulation.run_external(["pix", "prepare"])
                 installed.assert_not_called()
                 execute.assert_not_called()
