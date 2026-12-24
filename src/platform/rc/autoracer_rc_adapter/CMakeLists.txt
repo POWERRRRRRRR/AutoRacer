@@ -20,11 +20,14 @@ find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(tier4_vehicle_msgs REQUIRED)
 find_package(OpenMP REQUIRED)
+find_package(osqp_vendor REQUIRED)
+find_package(osqp REQUIRED)
+find_package(PCL REQUIRED COMPONENTS sample_consensus)
 
 ament_python_install_package(autoracer_rc_adapter)
 
-add_library(indoor_geometry SHARED src/indoor_grid_kernel.cpp)
-target_link_libraries(indoor_geometry OpenMP::OpenMP_CXX)
+add_library(indoor_geometry SHARED src/indoor_grid_kernel.cpp src/indoor_algorithms.cpp)
+target_link_libraries(indoor_geometry PRIVATE OpenMP::OpenMP_CXX osqp::osqp pcl_sample_consensus)
 
 add_library(c32_pointcloud_adapter SHARED
   src/c32_pointcloud_adapter.cpp

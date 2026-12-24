@@ -1,20 +1,74 @@
 """Bound indoor perception assets and acquisition-time pose interpolation."""
 import csv
+import ctypes as c
 import hashlib
 import json
 from collections import deque
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
 
+NS = 1_000_000_000
+MAX_PAIR_NS = 100_000_000
+MAX_AGE_NS = 200_000_000
+
+
+def ros_stamp_ns(stamp):
+    if stamp.sec < 0 or not 0 <= stamp.nanosec < NS:
+        raise ValueError('invalid ROS stamp')
+    return stamp.sec * NS + stamp.nanosec
+
+
+def fresh_ns(now, stamp):
+    return 0 < stamp <= now and now - stamp <= MAX_AGE_NS
+
+
+def paired_scan(scans, camera_ns, now_ns):
+    """Input is ordered by acquisition, never by executor arrival."""
+    if not fresh_ns(now_ns, camera_ns):
+        raise ValueError('CAMERA_CLOCK_OR_FRAME_AGE')
+    scan = next((s for s in reversed(scans) if s[0] <= camera_ns), None)
+    if (scan is None or camera_ns - scan[0] > MAX_PAIR_NS
+            or not fresh_ns(now_ns, scan[0])):
+        raise ValueError('WAITING_SYNCHRONIZED_LIDAR')
+    return scan
+
+
 LOCAL_SHAPE = (240, 240)
 CELL_SIZE_M = .05
+SIM_C32_COLUMNS = 1440
 HALF_EXTENT_M = min(LOCAL_SHAPE) * CELL_SIZE_M / 2
 # Keep 1.5 m to the tile edge for the expanded RC footprint, pose and raster
 # alignment. This range is fixed by geometry, never by the nearest obstacle.
 PLANNING_HORIZON_M = HALF_EXTENT_M - 1.5
+
+
+@lru_cache(maxsize=1)
+def native_algorithms():
+    """Bind only the RC package in the active ROS install, with no runtime build."""
+    from ament_index_python.packages import get_package_prefix
+    path = Path(get_package_prefix('autoracer_rc_adapter'))/'lib/libindoor_geometry.so'
+    try:
+        lib = c.CDLL(str(path))
+        for symbol in ('indoor_qp_create', 'indoor_qp_solve', 'indoor_qp_free', 'indoor_floor',
+                       'indoor_project', 'indoor_lidar_project', 'indoor_footprints'):
+            getattr(lib, symbol)
+    except (AttributeError, OSError) as error:
+        raise RuntimeError(f'RC indoor geometry unavailable, rebuild with OSQP and PCL: {error}') from error
+    doubles = np.ctypeslib.ndpointer(dtype=np.float64, ndim=1, flags='C_CONTIGUOUS')
+    lib.indoor_qp_create.argtypes = [c.c_int, c.c_double]
+    lib.indoor_qp_create.restype = c.c_void_p
+    lib.indoor_qp_free.argtypes = [c.c_void_p]
+    lib.indoor_qp_free.restype = None
+    lib.indoor_qp_solve.argtypes = [c.c_void_p, c.c_int, c.c_double] + [doubles]*4
+    lib.indoor_qp_solve.restype = c.c_int
+    points = np.ctypeslib.ndpointer(dtype=np.float32, ndim=2, flags='C_CONTIGUOUS')
+    lib.indoor_floor.argtypes = [points, c.c_int, doubles]
+    lib.indoor_floor.restype = c.c_int
+    return lib
 
 
 def local_origin(map_origin, position):
@@ -154,7 +208,7 @@ class PoseBuffer:
         if times[j] == stamp:
             return self.samples[j][1].copy()
         a, b = self.samples[j-1], self.samples[j]
-        if b[0] - a[0] > .10:
+        if round((b[0] - a[0])*NS) > MAX_PAIR_NS:
             raise ValueError('pose interpolation gap')
         ratio = (stamp-a[0])/(b[0]-a[0])
         out = np.eye(4)

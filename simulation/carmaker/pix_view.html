@@ -1,0 +1,284 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>天门山 99 弯 · Hooke 全程回放</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1822;color:#e5f0f3;font:14px system-ui,"Noto Sans SC",sans-serif;font-variant-numeric:tabular-nums}
+#view{display:block;width:100vw;height:100dvh;touch-action:none;cursor:grab}
+header,section,footer{position:fixed;left:clamp(12px,3vw,48px);right:clamp(12px,3vw,48px)}
+header{top:24px;pointer-events:none}h1{font-size:clamp(20px,2.5vw,34px);font-weight:600;margin:5px 0}
+small,.meta{font-size:12px;color:#a8c2cc}small{letter-spacing:2px;color:#68ebcf}#map{position:fixed;right:3vw;top:24px;width:140px;height:174px;background:#0a1823d9;border:1px solid #304550;border-radius:12px}
+section{top:142px;right:auto;box-shadow:0 4px 16px #04121b33;padding:12px 16px;border-radius:10px;background:#08161ee6;pointer-events:none}
+strong{font-size:27px;font-weight:550}b{font-weight:600}#stats{display:flex;gap:24px;align-items:baseline}
+table{font-size:13px;width:100%;border-collapse:collapse;margin-top:9px}td{padding:5px 0;text-align:right;border-top:1px solid #33444c}td:first-child{text-align:left;padding-right:14px}tr:last-child{color:#60ecc8}
+footer{bottom:22px;padding:12px 16px;background:#09151eee;border:1px solid #344753;border-radius:13px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.push{margin-left:auto}button,select{font:inherit;color:inherit;border-radius:7px;border:1px solid #395262;background:#172b38;padding:7px 13px;cursor:pointer}button:hover{border-color:#8ccdbf}#play{background:#68ebcf;color:#10232b;font-weight:600;min-width:78px}input{width:100%;margin:10px 0 15px;accent-color:#5aebca}
+#alert{color:#ffc569}#error{position:fixed;left:25%;top:43%;background:#692a1c;max-width:50%}
+@media(max-width:760px){#map,.wide{display:none}section{top:94px;padding:7px 10px}header{top:10px}button,select{padding:5px 8px}strong{font-size:21px}footer{padding:8px;bottom:10px}.row{gap:4px}body{font-size:12px}}
+</style>
+<canvas id="view"></canvas>
+<header><small>TM99　/　HOOKE　·　CarMaker 15.1</small><h1>天门山下坡　双向重建</h1>
+<div class="meta" id="subtitle">基准车 · 仿真轨迹　<span class="wide">主雷达静态点云 · 示意配色 · 车身按尺寸绘制</span></div></header>
+<canvas id="map" width="280" height="348"></canvas>
+<section><div id="stats"><span><strong id="speed"></strong> km/h</span><span id="elapsed"></span></div>
+<select hidden id="case" aria-label="仿真工况"></select>
+<table><tr class="meta"><td>同里程</td><td>最小轮载</td><td>累计失载</td></tr>
+<tr><td>原路面</td><td id="before"></td><td id="old"></td></tr>
+<tr><td>新路面</td><td id="after"></td><td id="loss"></td></tr></table>
+<div class="meta" id="alert"></div></section>
+<footer><div class="row"><b id="station"></b><span class="meta" id="height"></span>
+<span class="push meta wide">拖动旋转 · 滚轮缩放 · 空格播放　/　轮载每 20 ms 采样，累计按 1 ms 统计</span></div>
+<input aria-label="仿真时间" id="seek" type="range" min="0" step="1">
+<div class="row"><button id="play">播放</button><select id="rate" aria-label="播放速度"><option value=".5">½ ×</option><option value="1" selected>1 ×</option><option value="4">4 ×</option><option value="12">12 ×</option></select>
+<button data-s="0">起点</button><button data-s="4613">4.62 km</button><button data-s="5135.3">失载路段</button><button data-s="10600">终点前</button>
+<button id="camera" class="push">俯视</button><button id="cloud">隐藏点云</button></div></footer><div id="error"></div>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), canvas=el('view'), seek=el('seek');
+window.onerror=message=>{el('error').textContent=message};
+const gl=canvas.getContext('webgl2',{antialias:true,alpha:false});
+if(!gl) throw Error('此浏览器未启用 WebGL 2，请用支持 WebGL 2 的浏览器打开此文件');
+function decode(s){const a=atob(s),v=new Uint8Array(a.length);for(let i=0;i<a.length;i++)v[i]=a.charCodeAt(i);return v.buffer}
+const m=__META__, allTracks=new Float32Array(decode('__POSES__'));
+let track=allTracks,count=track.length/11,trial=null;
+const T=(i,k)=>track[i*11+k], pos=i=>[T(i,1),T(i,2),T(i,3)], limit=(x,a,b)=>Math.min(Math.max(x,a),b);
+const vs=`#version 300 es
+layout(location=0) in vec3 p; layout(location=1) in vec4 color;
+uniform vec3 eye,forward,right,up; uniform float aspect,pixels; uniform bool points;
+out vec3 rgb;
+void main(){
+ vec3 r=p-eye;
+ float z=dot(r,forward);
+ gl_Position=vec4(dot(r,right)*1.8/aspect,dot(r,up)*1.8,1.002*z-.3,z);
+ gl_PointSize=clamp(pixels/max(1.,z),1.5,10.);
+ rgb=mix(color.rgb,vec3(.043,.094,.133),smoothstep(18.,112.,z)*.88);
+}`;
+const fs=`#version 300 es
+precision highp float;in vec3 rgb; out vec4 frag;uniform bool points;
+void main(){if(points && distance(gl_PointCoord,vec2(.5))>.5)discard; frag=vec4(rgb,1.);}`;
+const program=gl.createProgram();
+for(const [src,kind] of [[vs,gl.VERTEX_SHADER],[fs,gl.FRAGMENT_SHADER]]){
+ const shader=gl.createShader(kind);gl.shaderSource(shader,src);gl.compileShader(shader);
+ if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
+ gl.attachShader(program,shader);
+}
+gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);gl.enable(gl.DEPTH_TEST);gl.clearColor(.043,.094,.133,1);
+const U=Object.fromEntries(['eye','right','up','forward','aspect','points','pixels'].map(k=>[k,gl.getUniformLocation(program,k)]));
+function make(pos,col){
+ const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+ for(const [j,buf] of [pos,col].entries()){
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,buf,gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(j);gl.vertexAttribPointer(j,j?4:3,j?gl.UNSIGNED_BYTE:gl.FLOAT,!!j,0,0);
+ }return vao
+}
+function scene(bytes){
+ const n=new DataView(bytes).getUint32(12,true), g=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,n)));
+ const a=g.bufferViews.map((x,i)=>i%2?new Uint8Array(bytes,28+n+x.byteOffset,x.byteLength):new Float32Array(bytes,28+n+x.byteOffset,x.byteLength/4));
+ return [make(a[0],a[1]),make(a[2],a[3])]
+}
+const [road,lidar]=scene(decode('__GLB__'));
+const pathData=m.limits?new Float32Array(decode(m.limits)):null;
+let showPlan=true,showBeams=true;
+const sensor=m.sensors?new Float32Array(decode(m.sensors.samples)):null;
+const echoes=m.sensors?new Int16Array(decode(m.sensors.returns)):null;
+let rayCloud,rayPositions;
+if(sensor){
+ rayCloud=gl.createVertexArray();gl.bindVertexArray(rayCloud);
+ rayPositions=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,rayPositions);
+ gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+}
+function drawScan(i){
+ const j=i-i%5;
+ if(!sensor||!showBeams||sensor[j*4]===0)return;
+ const pts=new Float32Array(384*3), origin=pos(j), a=(j/5)*pts.length;
+ for(let k=0;k<pts.length;k++)pts[k]=origin[k%3]+echoes[a+k]*.01;
+ gl.uniform1i(U.points,1);gl.uniform1f(U.pixels,canvas.height*.09);
+ gl.bindVertexArray(rayCloud);gl.bindBuffer(gl.ARRAY_BUFFER,rayPositions);
+ gl.bufferData(gl.ARRAY_BUFFER,pts,gl.DYNAMIC_DRAW);gl.vertexAttrib4f(1,1.,.56,.16,1.);
+ gl.drawArrays(gl.POINTS,0,384);
+}
+function ribbon(offset,colour,width,lift,dash){
+ const pts=[],rgba=[],n=pathData.length/9;
+ for(let i=0;i<n;i++){
+  const a=Math.max(0,i-1)*9+offset,b=Math.min(n-1,i+1)*9+offset,k=i*9+offset;
+  const x=pathData[b]-pathData[a],y=pathData[b+1]-pathData[a+1],scale=width/Math.hypot(x,y);
+  for(const side of [-1,1]){
+   pts.push(pathData[k]-side*y*scale,pathData[k+1]+side*x*scale,pathData[k+2]+lift);
+   rgba.push(...colour,255);
+  }
+ }
+ return {vao:make(new Float32Array(pts),new Uint8Array(rgba)),dash};
+}
+const plans=pathData?[ribbon(6,[87,255,171],.058,.042,false),ribbon(3,[255,135,190],.053,.055,true)]:[];
+function drawPlan(s){
+ let lo=0,hi=pathData.length/9-1;
+ while(lo<hi){const mid=(lo+hi)>>1;if(pathData[mid*9]<s)lo=mid+1;else hi=mid}
+ const status=pathData[lo*9+2],quality=status===3?'双向支持':status===2?'单向支持':status===1?'两向有分歧':'含推算路界';
+ el('width').textContent='估算路宽 '+pathData[lo*9+1].toFixed(2)+' m · '+quality;
+ el('width').style.color=status===3?'#9ad9ff':'#ffc569';
+ if(!showPlan)return;
+ for(const path of plans){
+  gl.bindVertexArray(path.vao);
+  const start=Math.max(0,lo-120),end=Math.min(pathData.length/9,lo+240);
+  if(!path.dash)gl.drawArrays(gl.TRIANGLE_STRIP,start*2,(end-start)*2);
+  else for(let k=Math.ceil(start/6)*6;k<end-1;k+=6)gl.drawArrays(gl.TRIANGLE_STRIP,k*2,Math.min(end-k,4)*2);
+ }
+}
+const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0), add=(a,b,k=1)=>a.map((x,i)=>x+k*b[i]), unit=a=>a.map(x=>x/Math.sqrt(dot(a,a))),
+ cross=(a,b)=>a.map((_,i)=>a[(i+1)%3]*b[(i+2)%3]-a[(i+2)%3]*b[(i+1)%3]);
+const car=gl.createVertexArray();gl.bindVertexArray(car);const dyn=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,dyn);
+for(let j=0;j<2;j++){gl.enableVertexAttribArray(j);gl.vertexAttribPointer(j,3,gl.FLOAT,false,24,j*12)}
+function drawCar(p,F,L,V){
+ let data=[];
+ function box(x,y,z,a,b,c,col){
+  let corners=Array.from({length:8},(_,i)=>add(add(add(p,F,x+a*((i&1)-.5)),L,y+b*((i>>1&1)-.5)),V,z+c*((i>>2)-.5)));
+  for(let [j,face] of [[0,1,3,2],[0,2,6,4],[2,3,7,6],[1,3,7,5],[0,1,5,4],[4,5,7,6]].entries())
+    for(let i of [0,1,2,0,2,3])data.push(...corners[face[i]],...col.map(t=>t*[.4,.64,.82,.8,.69,1][j]))
+ }
+ box(0,0,.30,2.5,1.35,.32,[.04,.85,.77]);box(.02,0,.53,1.48,1.18,.17,[.36,1,.88]);
+ box(-.1,0,.62,.74,.84,.08,[.07,.16,.23]);box(.85,0,.49,.19,1.12,.05,[1,1,.92]);
+ for(let y of [-.73,.73]){for(let x of [-.95,.95])box(x,y,.31,.6,.24,.58,[.09,.13,.16]);box(-1.26,y*.7,.37,.04,.31,.09,[1,.27,.13])}
+ gl.bindVertexArray(car);gl.bindBuffer(gl.ARRAY_BUFFER,dyn);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,data.length/6)
+}
+const ctx=el('map').getContext('2d'), mx=i=>23+T(i,1)*.188,my=i=>18-T(i,2)*.184;
+let trace;
+let index=0,playing=false,cloud=true,topView=false,yaw=0,pitch=.53,dist=12;
+function selectRun(n){
+ if(m.runs){
+  trial=m.runs[n];
+  track=allTracks.subarray(11*trial.start,11*(trial.start+trial.count));
+  count=trial.count;
+ }
+ trace=new Path2D();
+ for(let i=0;i<count;i+=6)trace.lineTo(mx(i),my(i));
+ seek.max=count-1;
+ go(trial?0:5126);
+}
+function eventLabel(i){
+ const t=i*.02,a=trial.mode,b=a===6,p=t%113;
+ if(trial.stop>=0&&i>=trial.stop)return '定位超时 · 制动锁存';
+ if(t>=52&&trial.displaced)return '断星与激光横向偏移 '+Math.round(trial.displaced*100)+' cm';
+ if(t>=52&&a>=7)return a===7?'两路中断':'持续收到过期观测';
+ if(trial.loss?trial.loss.some(([start,end])=>i>=start&&i<end):((a===2||b)&&p>=31&&p<39))return '卫星信号中断';
+ if((a===3||b)&&p>=63&&p<80)return '点云稀疏且有杂点';
+ if((a===4||b)&&p>=41&&p<61)return '定位 10 Hz · 延迟 100 ms';
+ if((a===5||b)&&((p>12&&p<13)||(p>88&&p<89)))return '雷达位姿跳变注入窗口';
+ return '常规观测窗口';
+}
+function render(){
+ const i=limit(Math.round(index),0,count-1),s=T(i,6),p=pos(i),az=T(i,4);
+ let h=add(pos(Math.min(count-1,i+18)),pos(Math.max(0,i-18)),-1);
+ const F=unit([Math.cos(az),Math.sin(az),limit(h[2]/Math.max(.2,Math.hypot(h[0],h[1])),-.22,.22)]), L=[-Math.sin(az),Math.cos(az),0], V=cross(F,L);
+ const direction=az+yaw, view=topView?1.54:pitch, distance=topView?42:dist;
+ const eye=add(add(p,[-Math.cos(direction),-Math.sin(direction),0],distance*Math.cos(view)),[0,0,1],distance*Math.sin(view));
+ const f=unit(add(add(p,F,topView?0:dist*.25),eye,-1)),right=unit(cross(f,[0,0,1])),up=cross(right,f);
+ gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ for(let [name,v] of Object.entries({eye,forward:f,right,up}))gl.uniform3fv(U[name],v);
+ gl.uniform1f(U.aspect,canvas.width/canvas.height);gl.uniform1f(U.pixels,canvas.height*.135);
+ let k=Math.floor(s/49.8),lo=Math.max(0,k-4),hi=Math.min(m.blocks.length-1,k+5);
+ gl.uniform1i(U.points,0);gl.bindVertexArray(road);let start=lo*3000;
+ gl.drawArrays(gl.TRIANGLES,start,Math.min(m.triangles*3,hi*3000)-start);
+ if(pathData)drawPlan(s);
+ drawCar(add(p,V,-.12),F,L,V);
+ if(cloud){gl.uniform1i(U.points,1);gl.bindVertexArray(lidar);gl.drawArrays(gl.POINTS,m.blocks[lo],m.blocks[hi]-m.blocks[lo])}
+ drawScan(i);
+ ctx.clearRect(0,0,280,348);ctx.lineWidth=2.5;ctx.strokeStyle='#85a7b7';ctx.stroke(trace);ctx.beginPath();ctx.arc(mx(i),my(i),7,0,2*Math.PI);ctx.fillStyle='#78ffe0';ctx.fill();
+ seek.value=i;
+ const text=(id,v)=>{el(id).textContent=v};
+ text('speed',(T(i,5)*3.6).toFixed(1));text('elapsed',T(i,0).toFixed(2)+' s');
+ text('station',s.toFixed(1)+' / '+T(count-1,6).toFixed(0)+' m');text('height','ENU 高程 '+p[2].toFixed(1)+' m');
+ text('after',Math.round(T(i,7))+' N');text('loss',Math.round(T(i,8)*1000)+' ms');
+ if(trial){
+  text('before',T(i,9).toFixed(2)+' m');text('old',T(i,10).toFixed(2)+' m');
+  if(sensor){
+   const k=4*i,v=sensor[k+3],q=sensor[k+2];
+   const label=['固定','浮点','差分','单点','惯推','无效','恢复中','断流'][q]||'等待';
+   text('alert',trial.stop>=0&&i>=trial.stop?'已请求保护停车':'GNSS '+label+' · NDT '+(sensor[k+1]?'更新':'无更新'));
+   if(trial.probe){
+    const probe=trial.probe,[speed,gas,brake]=probe.control[i];
+    const phase=i<probe.onset?'注入前':probe.kind==='clean'?'正常对照':'故障后 '+((i-probe.onset)*.02).toFixed(2)+' s';
+    text('actuation',phase+' · 估速 '+(speed*3.6).toFixed(1)+' km/h · 油门 '+gas.toFixed(2)+' · 制动 '+brake.toFixed(2));
+    if(probe.aborted&&i===count-1)text('alert','驶出道路，仿真中止 · 最后一帧完整记录');
+   }
+   text('rays',sensor[k].toLocaleString()+' 回波 · 横向定位 '+(v<0?'初始化':(v*100).toFixed(1)+' cm'));
+  }else text('alert',eventLabel(i));
+ }else{
+  text('before',Math.round(T(i,9))+' N');text('old',Math.round(T(i,10)*1000)+' ms');
+  text('alert',s>5134&&s<5142?'原路面失载区间　5,136–5,140 m':'');
+ }
+}
+function resize(){const r=Math.min(1.5,window.devicePixelRatio);canvas.width=innerWidth*r;canvas.height=innerHeight*r;gl.viewport(0,0,canvas.width,canvas.height);render()}
+function pause(){playing=false;el('play').textContent='播放'}
+function go(s){pause();index=0;while(index<count-1&&T(index,6)<s)index++;render()}
+let last;
+function loop(t){if(!playing)return;index+=Math.min((t-last)/20,25)*Number(el('rate').value);last=t;render();if(index>=count-1)pause();else requestAnimationFrame(loop)}
+el('play').onclick=()=>{if(playing)return pause();if(index>=count-1)index=0;playing=true;el('play').textContent='暂停';last=performance.now();requestAnimationFrame(loop)};
+for(const b of document.querySelectorAll('[data-s]'))b.onclick=()=>go(+b.dataset.s);
+seek.oninput=()=>{pause();index=+seek.value;render()};
+el('camera').onclick=()=>{topView=!topView;el('camera').textContent=topView?'跟车':'俯视';render()};
+el('cloud').onclick=()=>{cloud=!cloud;el('cloud').textContent=cloud?'隐藏点云':'显示点云';render()};
+canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
+canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){yaw-=e.movementX*.008;pitch=limit(pitch+e.movementY*.008,.19,1.45);render()}};
+canvas.onwheel=e=>{e.preventDefault();dist=limit(dist*Math.exp(e.deltaY*.001),5,52);render()};
+window.onkeydown=e=>{if(e.code==='Space'){e.preventDefault();el('play').click()}};
+if(m.runs){
+ el('subtitle').textContent='合成观测 · 实测配准误差回放 · 静态地图点云';
+ const selector=el('case');selector.hidden=false;
+ m.runs.forEach((r,i)=>selector.add(new Option(r.name,i)));
+ selector.onchange=()=>selectRun(+selector.value);
+ const cells=document.querySelectorAll('td');
+ ['相对原赛道','车身边距','横向误差','当前值','','','轮胎'].forEach((s,i)=>{if(s)cells[i].textContent=s});
+ const row=cells[6].parentNode, labels=document.createElement('tr');
+ labels.className='meta';labels.innerHTML='<td></td><td>最小轮载</td><td>累计失载</td>';
+ row.before(labels);
+ const buttons=document.querySelectorAll('[data-s]');
+ [[10,'跳变前'],[29,'断星前'],[40,'降频前'],[51,'停车测试'],[62,'稀疏前']].forEach(([t,name])=>{
+   if(!m.runs.some(r=>r.mode==={10:5,29:2,40:4,51:7,62:3}[t]||(r.mode===6&&t!==51)))return;
+   const b=document.createElement('button');b.textContent=name;
+   b.onclick=()=>{
+    const mode={10:5,29:2,40:4,51:7,62:3}[t];
+    if(trial.mode!==mode&&!(trial.mode===6&&mode<7)&&!(t===51&&trial.mode===8)){
+     const n=m.runs.findIndex(r=>r.mode===mode);
+     if(n>=0){selector.value=n;selectRun(n)}
+    }
+    pause();index=t===29&&trial.loss?.length?Math.max(0,trial.loss[0][0]-100):Math.min(count-1,t*50);render()
+   };
+   buttons[1].before(b);
+ });
+ for(const b of Array.from(buttons).slice(1))b.remove();
+ if(pathData){
+   document.querySelector('h1').textContent='天门山下坡　可变宽度道路';
+   el('subtitle').textContent='蓝色为双向支持的路界，橙色表示单向、分歧或推算。白色为疑似标线。';
+   cells[0].textContent='双重边界';
+   const box=document.createElement('div');
+   box.innerHTML='<div id="width" style="margin:7px 0"></div><span style="color:#57ffab">━ 新规划</span>　<span style="color:#ff87be">┅ 原规划</span>';
+   el('alert').after(box);
+   function addButton(label,action){const b=document.createElement('button');b.textContent=label;b.onclick=()=>action(b);el('camera').before(b)}
+   if(sensor){
+     document.querySelector('h1').textContent='天门山下坡　传感器闭环';
+     el('subtitle').textContent='Pandar40P · 橙色为模拟扫描抽样，每帧 384 点 · 灰绿色为静态点云';
+     const values=document.createElement('div');values.id='rays';el('alert').after(values);
+     const run=m.runs[0];
+     if(run.probe){
+       document.title='天门山下坡 · 传感器故障对照';
+       const detail=document.createElement('div');detail.id='actuation';values.after(detail);
+       function jump(tick){pause();index=limit(tick,0,count-1);render()}
+       addButton('窗口前 1 秒',()=>jump(run.probe.onset-50));
+       addButton(run.probe.kind==='clean'?'窗口开始':'故障发生',()=>jump(run.probe.onset));
+       if(run.stop>=0)addButton('停车请求',()=>jump(run.stop));
+       addButton(run.probe.aborted?'中止前':'窗口末',()=>jump(run.probe.end));
+     }else{
+       addButton('断星段',()=>go(1310));addButton('8.23 km',()=>go(8210));
+     }
+     addButton('隐藏扫描',b=>{showBeams=!showBeams;b.textContent=showBeams?'隐藏扫描':'显示扫描';render()});
+   }else addButton('原线近路肩',()=>go(9165));
+   if(m.runs.some(r=>r.name.startsWith('候选')||r.name.startsWith('改进版'))){
+     document.querySelector('h1').textContent=m.runs.some(r=>r.loss?.length)?'天门山下坡　断星与余量':'天门山下坡　竞速对照';
+     addButton('时钟异常段',()=>go(8210));
+     addButton('路肩复核',()=>go(5530));
+   }
+   addButton('隐藏路线',b=>{showPlan=!showPlan;b.textContent=showPlan?'隐藏路线':'显示路线';render()});
+ }
+}
+window.onresize=resize;selectRun(0);resize();
+</script></html>

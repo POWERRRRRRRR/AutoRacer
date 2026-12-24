@@ -15,7 +15,7 @@ import time
 BASE = Path("/srv/zjs-dev/runtime/autoracer-20261216")
 SESSIONS = BASE.parent / "carmaker-recovery-20261113"
 ROOT = BASE / "managed"
-BUNDLE = "4f2ec35fceb483ce25d96539c6a4fd65460eaf5ab9ce0f23f7c631f66e026e9d"
+BUNDLE = "eedfb3ffcd10eb731caf591ec61c58720e30c6687db00cd484712497e694e6a5"
 RELEASE = BASE / ("release-" + BUNDLE[:16])
 TEST = "AutoracerRace_TM99_Downhill_Full_Hooke2Pandar40_V1"
 MAP = "tm99_uphill_official_axes_corrected_propagated_20260716"
@@ -26,6 +26,7 @@ ASSETS_SHA = "bed4d85fa24ba38d1dddb213628d3dfb8197b71548a45cce906c8702e3654606"
 # Historical fingerprints are accepted only when reading matching archived attempts.
 REPORT_ASSETS = {
     BUNDLE: ASSETS_SHA,
+    "4f2ec35fceb483ce25d96539c6a4fd65460eaf5ab9ce0f23f7c631f66e026e9d": ASSETS_SHA,
     "b450b1ad5fd98106ec3c0351792a358b88602518bfaafa6d98df2916da51207c":
         "bed4d85fa24ba38d1dddb213628d3dfb8197b71548a45cce906c8702e3654606",
     "5b4fb0f59f156dab4226f5052b2e82e1510e5fa2c69a33faad76d0f00448f2c8":

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>天门山 · 细节实验</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#e7e9ea;background:#0e1315;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1400px;margin:auto;padding:18px 3%}header,nav,.group,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:12px}h1{font-size:24px;font-weight:560;letter-spacing:.04em;margin:0}
+nav{margin:8px 0}small,p,footer{color:#a4b4ba}p{margin:7px 0}button,select{font:inherit;border:1px solid #405056;background:#182124;color:#dae5e8;border-radius:6px;padding:5px 10px;cursor:pointer}
+button.active{color:#142427;background:#a4dfc9;border-color:transparent}button:hover,select:hover{border-color:#a4dfc9}
+#view{position:relative;isolation:isolate;background:#080a0b;overflow:hidden;cursor:zoom-in;margin:10px auto 0;max-height:max(240px,calc(100vh - 256px))}
+#view img{width:100%;height:100%;position:absolute;top:0;left:0;object-fit:fill;pointer-events:none}
+#view.zoom{cursor:crosshair}#view.zoom img{transform:scale(2.3);transform-origin:var(--pos,50% 50%)}
+#divisor{position:absolute;inset:0 auto 0 50%;background:#fff;width:2px;box-shadow:0 0 3px #000}
+#top{position:absolute;inset:0;overflow:hidden}#slide{accent-color:#a4dfc9;width:100%;margin:8px 0}
+#caption{font-size:14px;color:#bcdfd8}#range{min-width:175px;flex:1;accent-color:#a4dfc9}
+footer{font-size:14px;justify-content:space-between}details{margin:16px 0}summary{cursor:pointer}video{width:100%;max-height:80vh;background:#000}
+[hidden]{display:none!important}a{color:#b5ddd3}#info{font-variant-numeric:tabular-nums}#methods{min-height:39px}
+#methodsPage{max-width:1020px;margin:1em auto}#methodsPage p{line-height:1.75;margin:.8em 0;color:#c6d1d3}
+table{width:100%;border-collapse:collapse;margin:.9em 0}th,td{text-align:left;padding:.6em .65em;border-bottom:1px solid #354043;vertical-align:top}th{font-weight:500;color:#b2e7d5}td:first-child{min-width:9em}h2{margin:1em 0 0;font-size:20px}
+.wide{overflow-x:auto}#methodsPage strong{color:#b2e7d5}
+</style>
+<main><header><h1>天门山　细节实验</h1><div id="modes" class="group"></div></header>
+<div id="still">
+<nav><select id="loc" aria-label="对照位置"></select><button id="prev">‹</button><input id="range" type="range" min="0" value="0" aria-label="同段相机位置"><button id="next">›</button><span id="info"></span></nav>
+<nav id="methods"></nav>
+<div id="view"><img id="bottom" alt="比较画面"><div id="top"><img id="left" alt="参照画面"></div><div id="divisor"></div></div>
+<input aria-label="分割位置" type="range" min="0" max="100" value="50" id="slide">
+<footer><span id="caption"></span><span>点击画面放大　← → 换机位　数字切版本</span></footer>
+<p id="note"></p>
+</div>
+<nav id="chapters" hidden></nav>
+<video controls playsinline id="film" hidden preload="metadata"></video>
+<section id="methodsPage" hidden>
+<h2>哪些细节能超过单张原片？</h2>
+<p>天门山优先校准多次拍摄的位置和曝光，再把靠近地物时拍到的纹理固定到三维表面。只在缺少实拍支持的区域试生成式补全，推断层要能关掉。全部过曝的天空、所有角度都被遮住的山峰无法仅凭这些照片还原。</p>
+<h2>独立取色对照</h2>
+<div class="wide"><table><thead><tr><th>取色方法</th><th>颜色绝对误差 ↓</th><th>细节相关性 ↑</th><th>高频绝对误差 ↓</th><th>相关性优于单张</th></tr></thead><tbody id="scorecard"></tbody></table></div>
+<p id="coverage"></p>
+<p id="gating"></p>
+<p>在同一套三维几何上，每个机位选同一相机时间最近的 6 张邻近 JPEG。单张控制仅取最近一张的颜色。第二种取局部投影采样较密且颜色相近的区域。第三种对 6 张照片加权。第四种用前后两张的双向残差校正投影，仍只取一张的颜色。第五种再融合两张。缺前后配对时保留原值。</p>
+<p>参考照片未参与拟合或残差估计。评分在 1536 × 920 网格进行，要求深度稳定，最近一张及至少两张其他照片覆盖。细节相关性用灰度减去标准差 2.5 像素的高斯低通结果，在共同区域上计算归一化内积，再对机位等权平均。颜色误差按 0 至 255 计。成绩衡量重复观测的一致性，不能证明超过相机的光学分辨率。双向校准是离线对照，尚未写回全线资产。</p>
+<h2>公开方案与适用性</h2>
+<p><strong>当前优先用原片重新拟合，并校准相邻照片的投影。</strong> 选择性增强还没有在留出实拍上稳定胜出。核对道路、岩壁轮廓和护栏的连续性时，先关掉生成式增强。点击名称可查看原始资料，离线查看本页无需网络。</p>
+<div class="wide"><table><thead><tr><th>方向</th><th>公开方案</th><th>天门山怎么用</th></tr></thead><tbody>
+<tr><td>多帧真实细节</td><td><a href="https://research.google/pubs/handheld-multi-frame-super-resolution/">Google 多帧超分</a>、<a href="https://arxiv.org/abs/2403.11831">BAD-Gaussians</a>、<a href="https://github.com/Chaphlagical/Deblur-GS">Deblur-GS</a></td><td>多次采样互补。严重运动模糊还需估计曝光过程中的位移。本次使用压缩 JPEG，曝光轨迹未验证。上表为本地自研对照。</td></tr>
+<tr><td>三维选择性超分</td><td><a href="https://arxiv.org/abs/2512.02172">SplatSuRe</a> · CVPR 2026 · <a href="https://github.com/pranav-asthana/SplatSuRe">代码</a>，另有 <a href="https://github.com/Consistent3DSR/3DSR">3DSR</a></td><td>按各相机中的三维高斯投影半径和采样次数生成权重，用超分补采样不足的区域。这里按<a href="https://arxiv.org/html/2512.02172v1">论文第 4 节</a>移植权重思路。可见性按渲染深度近似，用 Real-ESRGAN 和亮度约束代替原论文的训练配置。</td></tr>
+<tr><td>驾驶场景重建</td><td><a href="https://github.com/NVIDIA/instant-nurec">NVIDIA Instant NuRec</a> · <a href="https://huggingface.co/nvidia/instant-nurec">权重</a>，另有 <a href="https://research.nvidia.com/labs/sil/projects/foundation4d/">Foundation4D</a></td><td>Instant NuRec 分开表示静态场景、动态对象、天空和每台相机的色彩校正。两趟斜向采集不能当成同时环视。<a href="https://docs.nvidia.com/nurec/setup/hardware">官方要求</a>显存超过 24 GB，B1 的 4090 只有 24 GB。未实测。</td></tr>
+<tr><td>远山与区块切换</td><td><a href="https://repo-sam.inria.fr/fungraph/hierarchical-3d-gaussians/">Hierarchical 3D Gaussians</a> · <a href="https://github.com/graphdeco-inria/hierarchical-3d-gaussians">代码</a></td><td>用层级细节和连续过渡渲染大场景。可让相邻区块共享远山，仅天空按方向渲染，减少换块时山脊跳动。当前全线仍按机位混合相邻块画面，未运行该项目。</td></tr>
+<tr><td>相机与渲染</td><td><a href="https://github.com/nv-tlabs/3dgrut">NVIDIA 3DGUT / 3DGRT</a>、<a href="https://github.com/nerfstudio-project/gsplat">gsplat</a></td><td>适合检验镜头畸变及滚动快门。需要真实读出方式和时序，不能补足从未拍到的区域。</td></tr>
+<tr><td>视频与图像复原</td><td><a href="https://github.com/OpenImagingLab/FlashVSR">FlashVSR</a> · <a href="https://huggingface.co/JunhaoZhuang/FlashVSR-v1.1">v1.1 权重</a>，<a href="https://github.com/ByteDance-Seed/SeedVR">SeedVR2</a> · <a href="https://huggingface.co/ByteDance-Seed/SeedVR2-3B">3B 权重</a></td><td>适合离线生成候选纹理，须跨视角核对地物。两者尚未运行。已试 Real-ESRGAN，增强了局部反差，实拍一致性略降。</td></tr>
+</tbody></table></div>
+<h2>所查项目的关注度</h2>
+<p>按 2026 年 12 月 23 日采集的 Hugging Face <a href="https://huggingface.co/docs/huggingface_hub/package_reference/hf_api#huggingface_hub.hf_api.ModelInfo">近 30 天下载量</a>，视频复原候选中，<a href="https://huggingface.co/ByteDance-Seed/SeedVR2-7B">SeedVR2-7B</a> 为 70,930 次，<a href="https://huggingface.co/ByteDance-Seed/SeedVR2-3B">SeedVR2-3B</a> 为 56,315 次，<a href="https://huggingface.co/JunhaoZhuang/FlashVSR-v1.1">FlashVSR v1.1</a> 为 9,392 次。仅统计所列官方权重仓，未合并社区版本。<a href="https://huggingface.co/docs/hub/models-download-stats">文件下载计数</a>可能含重复请求，不能据此估算独立用户数或三维场景质量。</p>
+<p>2026 年 12 月 23 日的 GitHub API 快照里，<a href="https://github.com/xinntao/Real-ESRGAN">Real-ESRGAN</a> 38,353 星，<a href="https://github.com/graphdeco-inria/gaussian-splatting">原版 3DGS</a> 24,772 星，gsplat 6,118 星，3dgrut 2,575 星，FlashVSR 2,012 星，字节 SeedVR 主仓 1,513 星，Instant NuRec 295 星，SplatSuRe 103 星。累计关注度不能反映性能或近期增长率。</p>
+</section>
+<p id="message"></p><details><summary>怎么看这些差异</summary><p id="report"></p>
+<p>斜向相机的实拍经过相同内参校正，未用于本轮拟合。前视相机安装位置为假设，缺同机位实拍。地物纹理与几何仍会有错配。颜色误差越小越好，细节相关性越接近 1 越好。少数逆光和隧道视角存在缺失。</p>
+<p>“高清拟合”对原始 JPEG 重新取样，按多个相机支持的细节加密三维高斯。“合并场景”在三维空间连接相邻地物，用实拍重新对齐路面。“模型增强”仅用离线推断修饰场景亮度，有推断误差。所有方案沿用原路线与物理路面。</p>
+<p>路面与背景修正让实测路面遮挡更远的天空，并防止隧道里的纯背景遮住洞外实拍远山。方向天空按实拍亮区估算天空底色，将有不同站点相互支持的远处地物单独放回。约束远景抑制落在车道附近的异常远处点，向无覆盖的上方补入估算天色。天空过曝时只能得到近白色，后两种尝试都可能遗漏树枝或山体。看细节时请同时切回合并场景。</p>
+</details><details><summary>参考方法与实现范围</summary>
+<p><a href="https://arxiv.org/abs/2311.16493">Mip-Splatting</a> 处理不同观察尺度的采样问题。本轮沿用它的光栅器和三维采样下限。<a href="https://arxiv.org/abs/2505.18649">SuperGS</a> 用多视角投票决定加密位置。本试验在原始照片中寻找两次以上支持的纹理，细分对应三维高斯，未采用论文的完整特征场。</p>
+<p><a href="https://arxiv.org/abs/2406.12080">Hierarchical 3D Gaussians</a> 讨论大场景分块与合并。这里在相邻两块的重叠空间调整不透明度，保持相机移动时的资产不变。<a href="https://github.com/zju3dv/street_gaussians/blob/main/lib/models/sky_cubemap.py">Street Gaussians 的天空实现</a> 使用方向采样。这里改用远处球面，未复现完整街景管线。</p>
+<p>模型增强采用 <a href="https://github.com/xinntao/Real-ESRGAN/blob/master/docs/model_zoo.md">Real-ESRGAN 的 general-x4v3 权重</a>。先将亮度差限制在原有边缘附近，再把它拟合回固定三维颜色。该模型不在播放时运行。<a href="https://arxiv.org/abs/2402.00525">StopThePop</a> 的可见性排序有助于研究旋转跳变，本轮没有替换底层排序。</p>
+</details></main><script>
+const data=/*META*/, el=id=>document.getElementById(id);
+let section, site, version, current;
+const modes=['前视接缝','实拍核对','行车视频','单张与多帧','方案对比'];
+const labels=[['旧版放大','直接高清','高清拟合','合并场景','模型增强'],['实拍','旧版放大','直接高清','高清拟合','模型增强','选择性增强'],[],
+ ['单张投影','选高采样区','六张加权','双向校准','校准后融合','留出实拍','评分范围']];
+function choices(id,labels,active,click){
+ const target=el(id);target.replaceChildren();
+ labels.forEach((s,k)=>{let b=document.createElement('button');b.textContent=s;b.onclick=()=>click(k);
+ if(k===active)b.className='active';target.append(b)});
+}
+function split(){
+ let t=Number(el('slide').value);
+ el('top').style.clipPath='inset(0 '+(100-t)+'% 0 0)';
+ el('divisor').style.left=t+'%';
+}
+function render(){
+ current=site.frames[+el('range').value];version=Math.min(version,current.files.length-1);
+ let names=site.titles||labels[section].slice(0,current.files.length);
+ choices('methods',names.map((x,k)=>(k+1)+' '+x),version,k=>{version=k;render()});
+ el('bottom').src=current.files[version];el('left').src=current.files[0];
+ el('info').textContent=current.s.toFixed(2)+' m　'+(+el('range').value+1)+' / '+site.frames.length;
+ el('caption').textContent='左　'+names[0]+'　　　右　'+names[version]+'　　　拖动分割线查看';
+ let m=current.metrics?.[version-1];
+ if(section===3){
+   const v=current.scores[version],q=data.repeat;
+   el('note').textContent=(v?'本张可比区域的细节相关性 '+v[1].toFixed(3)+'　颜色误差 '+v[0].toFixed(2)+' / 255　':'')+
+    '整幅覆盖 '+(100*current.fraction).toFixed(1)+'%　局部覆盖 '+(100*current.crop_fraction).toFixed(1)+'%';
+   el('message').textContent=data.notes[3]+' 在 '+q.n+' 个机位中，校准后融合有 '+q.better[4][1]+
+    ' 个的细节相关性优于单张投影，平均从 '+q.mean[0][1].toFixed(3)+' 变为 '+q.mean[4][1].toFixed(3)+
+    '。这项试验只检查共同可见区域的跨视角一致性。';
+   return;
+ }
+ el('note').textContent=m?'本张颜色平均绝对误差 '+m[0].toFixed(2)+' / 255　　结构相似度 '+m[1].toFixed(3)+'　　细节相关性 '+m[3].toFixed(3):section?'实拍画面取自上山或下山的斜向相机。':'相同车身位姿下的渲染。接缝前后使用同一份合并资产。';
+}
+function choose(){
+ site=data.groups[section][+el('loc').value];
+ version=section===3?4:(site.titles?.at(-1)==='路面与背景修正'?site.titles.length-1:3);
+ el('range').max=site.frames.length-1;el('range').value=site.index||0;render();
+}
+function setMode(k){
+ section=k;version=3;
+ choices('modes',modes.slice(0,data.repeat?5:data.video?3:2),k,setMode);
+ el('still').hidden=k===2||k===4;el('film').hidden=k!==2;
+ el('message').textContent=data.notes[k]||'';
+ el('chapters').hidden=k!==2;
+ el('methodsPage').hidden=k!==4;
+ if(k===4){
+   el('film').pause();
+   const m=data.repeat;
+   el('scorecard').replaceChildren(...m.mean.map((v,i)=>{
+      let row=document.createElement('tr');
+      for(let text of [labels[3][i],...v.map(x=>x.toFixed(3)),i?m.better[i][1]+' / '+m.n:'参照']){
+        let cell=row.insertCell();cell.textContent=text
+      }
+      return row
+   }));
+   el('coverage').textContent='已知路段的 '+m.n+' 张斜向留出照片中，有 '+m.bracketed+' 张能在前后找到配对。共同评分区域平均占画面的 '+(m.fraction*100).toFixed(1)+'%。用“单张与多帧”可以检查每个位置和未评分区域。';
+   const a=data.evaluation;
+   if(a.selective)el('gating').textContent='另一组试验在“实拍核对”中的 '+a.selective_n+
+    ' 张照片上比较三维模型。高清拟合、模型增强、选择性增强的全幅细节相关性分别为 '+
+    a.selective.map(r=>r[3].toFixed(3)).join('、')+'。这组采用不同网格和全幅评分，不能和上表横向比较。';
+   return
+ }
+ if(k===2){
+   const player=el('film');player.src=data.video;
+   const titles=data.chapters.map(x=>(x.center/1000).toFixed(3)+' km');
+   const jump=i=>{player.currentTime=data.chapters[i].start;player.play().catch(()=>{})};
+   const refresh=()=>choices('chapters',titles,data.chapters.filter(x=>x.start<=player.currentTime+.001).length-1,jump);
+   player.ontimeupdate=refresh;refresh();return}
+ el('film').pause();el('view').style.aspectRatio=k?'5/3':'8/5';
+ el('loc').replaceChildren(...data.groups[k].map((s,i)=>new Option(s.name,i)));choose();
+}
+function shift(n){let a=el('range');a.value=+a.value+n;render()}
+el('view').onclick=()=>el('view').classList.toggle('zoom');
+el('view').onpointermove=e=>{let a=el('view').getBoundingClientRect();
+ el('view').style.setProperty('--pos',(e.clientX-a.left)/a.width*100+'% '+(e.clientY-a.top)/a.height*100+'%')};
+el('slide').oninput=split;el('range').oninput=render;el('loc').onchange=choose;
+el('prev').onclick=()=>shift(-1);el('next').onclick=()=>shift(1);
+document.addEventListener('keydown',e=>{if(section===2||section===4||['INPUT','SELECT'].includes(e.target.tagName))return;
+ if(e.key==='ArrowLeft')shift(-1);if(e.key==='ArrowRight')shift(1);
+ if(/^[1-8]$/.test(e.key)){version=+e.key-1;render()}});
+el('report').textContent=data.report;split();setMode(0);
+</script></html>

@@ -422,7 +422,26 @@ def group_alive(pgid: int, owner: str | None = None) -> bool:
                 continue
             if owner is not None:
                 marker = f"AUTORACER_RC_OWNER={owner}".encode()
-                if int(fields[3]) != pgid or marker not in (process / "environ").read_bytes().split(b"\0"):
+                if int(fields[3]) != pgid:
+                    raise RuntimeError("process ownership mismatch")
+                env = (process / "environ").read_bytes()
+                # During execve /proc can briefly return zero bytes even when
+                # both images carry the owner. Never retry a different owner
+                # or signal a process based on an empty snapshot.
+                for pause in (.003, .010, .020):
+                    if env:
+                        break
+                    time.sleep(pause)
+                    again = (process / "stat").read_bytes().rsplit(b")", 1)[1].split()
+                    if (again[2], again[3], again[19]) != (fields[2], fields[3], fields[19]):
+                        raise RuntimeError("process ownership mismatch")
+                    fields = again
+                    if fields[0] == b"Z":
+                        break
+                    env = (process / "environ").read_bytes()
+                if fields[0] == b"Z":
+                    continue
+                if marker not in env.split(b"\0"):
                     raise RuntimeError("process ownership mismatch")
             found = True
         except (FileNotFoundError, ProcessLookupError):

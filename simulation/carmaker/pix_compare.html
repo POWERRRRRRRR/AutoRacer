@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>天门山 99 弯 · 60 km/h 双线实跑对照</title>
+<style>
+  :root{color-scheme:light dark;--bg:#f4f6f8;--paper:#fff;--ink:#17252f;--muted:#536573;--edge:#dae1e6;
+    --a:#075cb9;--b:#ad4a08;--road:#dfe4e6;--side:#84939b;--ok:#15704a;--warn:#a13722;--shade:#e4ebf1}
+  @media(prefers-color-scheme:dark){
+    :root{--bg:#0d151b;--paper:#152129;--ink:#eff3f5;--muted:#afbec6;--edge:#30404a;--a:#65b8ff;
+      --b:#ffac68;--road:#354750;--side:#99aab3;--ok:#65d9ac;--warn:#ff987d;--shade:#263844}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+  main{max-width:1240px;margin:auto;padding:20px;display:grid;gap:14px}
+  h1,h2,p{margin:0}h1{font-size:22px;letter-spacing:.02em}h2{font-size:16px}
+  small,.muted,summary{color:var(--muted);font-size:13px}
+  .row,.group{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+  .row{justify-content:space-between}.group{gap:6px}
+  section{background:var(--paper);padding:15px 18px;border:1px solid var(--edge);border-radius:12px;min-width:0}
+  header{display:grid;gap:4px}.a{color:var(--a)}.b{color:var(--b)}.ok{color:var(--ok)}.warn{color:var(--warn)}
+  button,select,input{font:inherit;color:inherit;max-width:100%;cursor:pointer;accent-color:var(--a)}
+  button,select{padding:6px 10px;background:var(--paper);border:1px solid var(--edge);border-radius:7px}
+  button:hover,select:hover,button[aria-pressed=true]{background:var(--shade)}
+  input{width:100%;min-width:0;margin:0}.slider{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center}
+  .score{display:grid;grid-template-columns:minmax(9rem,1.3fr) repeat(5,minmax(0,1fr));align-items:center;gap:8px}
+  .score+.score{border-top:1px solid var(--edge);padding-top:9px;margin-top:9px}
+  .score span{display:block;color:var(--muted);font-size:12px}.score strong{font-size:18px;font-weight:600}
+  .score b{font-size:16px}.note{padding-top:10px;font-size:13px}
+  .view{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,31%);gap:18px;margin:12px 0}
+  .canvas{position:relative;min-width:0}canvas{display:block;width:100%;cursor:crosshair;touch-action:pan-y}
+  #map{height:100%;min-height:320px;border-radius:8px;background:var(--bg)}#graph{height:175px}
+  .legend{font-weight:600;display:inline-flex;align-items:center;gap:6px}
+  .legend:before{content:"";width:23px;height:0;border-top:3px solid}.legend.b:before{border-top-style:dashed}
+  table{border-collapse:collapse;width:100%;text-align:right}th,td{padding:5px 2px;font-weight:500}
+  th:first-child,td:first-child{text-align:left;color:var(--muted)}
+  tr+tr,tbody{border-top:1px solid var(--edge)}
+  .sectors{display:grid;grid-template-columns:repeat(11,1fr);gap:5px;margin-top:10px}
+  .sectors button{min-width:0;padding:7px 0;font-weight:600}
+  .sectors small{display:block;font-size:12px;font-weight:400}.sectors i{display:block;height:4px;margin:5px auto;background:currentColor}
+  .stack{display:grid;gap:9px;min-width:0}
+  details{overflow-wrap:anywhere;line-height:1.8}summary{cursor:pointer}details p{margin:5px 0}
+  #status{font-weight:500}#station{font-size:19px}#info{min-height:1.5em}
+  @media(max-width:880px){.score{grid-template-columns:repeat(3,minmax(0,1fr))}.score strong{font-size:15px}
+    .view{grid-template-columns:1fr}#map{height:330px}.sectors{grid-template-columns:repeat(6,1fr)}}
+  @media(max-width:570px){main{padding:10px;gap:10px}section{padding:11px}h1{font-size:19px}
+    .score{grid-template-columns:1fr 1fr}.score span{font-size:11px}.sectors{grid-template-columns:repeat(4,1fr)}
+    button,select{min-height:42px}#map{height:278px;min-height:0}.row{gap:7px}.view{gap:9px}th,td{padding:4px 0}
+    .slider{gap:6px;font-size:12px}input{height:38px}}
+</style>
+<main>
+  <header>
+    <div class="row"><h1>天门山 99 弯 · 下山双线对照</h1><b>Hooke　/　60 km/h</b></div>
+    <p class="muted">CarMaker 传感器闭环　·　重载低附着　·　相同控制器　·　种子 452　·　局部避障关闭</p>
+  </header>
+  <section>
+    <div id="scores">读取本地记录…</div>
+    <div class="note row"><span id="status"></span><span class="muted">内部计时门 54.48–10,333.76 m，未计赛方旗语和处罚</span></div>
+    <div class="note group" id="minima"><span class="muted">跳到最小保守余量处 · 验收要求 ≥ 40 cm</span></div>
+  </section>
+  <section>
+    <div class="row"><h2>分段用时差</h2><small>清华适配线减我方，正值表示我方更快。点选路段查看。</small></div>
+    <div class="sectors" id="splits"></div><p id="split" class="note"></p>
+  </section>
+  <section>
+    <div class="row">
+      <div class="group"><b id="station"></b><select id="range" aria-label="查看路段长度">
+        <option value="96">局部 96 m</option><option value="220">局部 220 m</option><option value="sector">当前分段</option><option value="all">全线</option>
+      </select></div>
+      <div class="group"><button id="prev">上一弯</button><select id="bends" aria-label="跳转到弯道"></select><button id="next">下一弯</button></div>
+    </div>
+    <div class="view">
+      <div class="canvas"><canvas id="map" aria-label="物理路面、两条走线与当前车位"></canvas></div>
+      <div class="stack">
+        <div class="row"><h2>同一里程</h2><span id="gap"></span></div>
+        <table><thead><tr><th>车辆数据</th><th class="a">我方</th><th class="b">清华适配</th></tr></thead><tbody id="values"></tbody></table>
+        <small id="info"></small>
+      </div>
+    </div>
+    <div class="row">
+      <div class="group"><select id="lines" aria-label="地图走线"><option value="0">仿真实际走线</option><option value="11">规划走线</option></select>
+        <span class="legend a">AutoRacer</span>　<span class="legend b">清华适配线</span></div>
+      <small id="scale"></small>
+    </div>
+    <hr style="border:0;border-top:1px solid var(--edge);margin:14px 0">
+    <div class="row"><select id="metric" aria-label="选择曲线指标"></select><span id="readout"></span></div>
+    <canvas id="graph" aria-label="沿下山方向的遥测曲线"></canvas>
+    <div class="slider"><button id="back">−1 m</button><input id="position" type="range" min="0" step="1" aria-label="下山里程"><button id="forward">+1 m</button></div>
+    <div class="row"><div class="group"><button id="play">沿线播放</button>
+      <select id="rate" aria-label="回放倍速"><option value="1">1×</option><option value="2">2×</option>
+        <option value="5" selected>5×</option><option value="10">10×</option><option value="20">20×</option></select>
+      <button id="full">全线定位</button></div><small>按我方仿真时间播放，同里程对齐。点选路面或曲线可定位。</small></div>
+  </section>
+  <details><summary>分开看走线与速度规划 · 仅按目标速度估算</summary>
+    <p>以下时间按各路线目标速度和相邻点距离积分，只比较内部计时门之间的规划。两组交叉组合未在本次闭环中运行。</p>
+    <table><thead><tr><th>走线</th><th>我方速度规划</th><th>再受清华期望速度限制</th></tr></thead>
+      <tbody id="plans"></tbody></table>
+  </details>
+  <details><summary>路线、计时与数据来源</summary>
+    <p>蓝线为 AutoRacer pace。橙线采用清华公开走线和期望速度，配准至 TM99-Track-v1.0，并按原赛道与当前物理路面共同约束。两组均由 AutoRacer 的规划和控制程序执行。橙线不代表清华实车或原控制器表现。</p>
+    <p id="alignment"></p><p id="evidence"></p>
+    <p>全程用时从仿真起步准备到终点停稳。分段时间按原始 50 Hz 车身位置投影并线性插值。曲线每约 1 m 采样，横轴为下山里程。弯道按我方曲率峰自动选取。走线图按等比例绘制，北向上。</p>
+    <p>最高速度取每个解算步的车身三维速度模，速度曲线显示水平纵向速度。油门和制动为控制请求，前轮角为两前轮均值。路边余量按四个车身角与 RD5 边界计算。保守余量另用留出观测复核，部分断面缺少独立观测。</p>
+  </details>
+</main>
+<script>
+"use strict";
+const report=__RECORDS__;
+const payload="__SIGNALS__";
+const el=id=>document.getElementById(id);
+const put=(id,text)=>{el(id).textContent=text};
+const num=(x,d=2)=>x.toFixed(d);
+const signed=x=>(x>0?"+":"")+num(x);
+const km=x=>num(x/1000,3)+" km";
+const duration=x=>Math.floor(Math.round(x*1000)/60000)+":"+num((Math.round(x*1000)%60000)/1000,3).padStart(6,"0");
+const {rows,sectors,gates,turns}=report;
+const names=["AutoRacer","清华适配线"];
+const metrics=[
+  [2,"仿真车速","km/h",1],[13,"目标速度","km/h",1],[3,"油门请求","%",1],
+  [4,"制动请求","%",1],[5,"前轮转角","°",1],[10,"横摆角速度","°/s",1],
+  [6,"路边余量","m",2],[7,"横向跟踪误差","cm",1],[9,"最小轮载","N",0],
+  [8,"累计时间差","s",2]
+];
+const explanations={time:"用时",track_peak:"跟踪峰值",lateral_p95_m:"横向误差 P95",lateral_max_m:"横向误差峰值",
+  p95_regression:"横向误差增幅",buffer:"车身余量",held_margin:"保守余量",speed:"速度",strict_speed:"限速",
+  contact:"轮胎接触",heading:"航向",steady:"稳态速度",brake_limit_fraction:"制动饱和",steering_limit_fraction:"转向饱和",
+  pose_p95_m:"定位误差 P95",pose_peak_m:"定位误差峰值",pose_yaw_p95_deg:"航向定位",along_peak:"纵向定位峰值"};
+function overview(){
+  el("scores").innerHTML=rows.map((r,i)=>{
+    let missed=Object.keys(r.checks).filter(k=>!r.checks[k]).map(k=>explanations[k]||k);
+    const fields=[["计时门用时",duration(r.gate_interval_s)],["全程含停车",duration(r.full_s)],
+      ["最高速度 km/h",num(r.peak_kmh)],["横向误差 P95",num(r.lateral_p95_m*100,1)+" cm"],
+      ["最小保守余量",num(r.held_margin_m*100,1)+" cm"]];
+    return '<div class="score"><div><b class="legend '+(i?"b":"a")+'">'+names[i]+'</b><br><small class="'+
+      (r.passed?"ok":"warn")+'">'+(r.passed?"全部通过":"未通过 · "+missed.join("、"))+"</small></div>"+
+      fields.map(([label,v])=>"<div><span>"+label+"</span><strong>"+v+"</strong></div>").join("")+"</div>";
+  }).join("");
+  const dt=rows[1].gate_interval_s-rows[0].gate_interval_s;
+  rows.forEach((r,i)=>{
+    const b=document.createElement("button");
+    b.className=i?"b":"a";
+    b.textContent=names[i]+" "+km(r.held_margin_at_m);
+    b.onclick=()=>{el("range").value="96";el("lines").value="0";go(at(r.held_margin_at_m))};
+    el("minima").append(b);
+  });
+  const p=report.planned_gate_s;
+  el("plans").innerHTML=[[p.ours,p.thu_speed],[p.thu_geometry,p.thu_adapted]].map(([own,thu],i)=>
+    "<tr><td>"+names[i]+"</td><td>"+duration(own)+"</td><td>"+duration(thu)+"</td></tr>").join("");
+  put("status",(report.passed?"两趟通过验收":"两趟均已停稳，未全部通过验收，仅供诊断")+"　门间用时差 "+signed(dt)+" s");
+  const a=report.alignment;
+  put("alignment","公开线共 "+a.samples+" 个对齐断面，其中 "+a.unsupported+" 处回到我方参考线。可靠断面中 "+a.adjusted_over_20cm+" 处横移超过 20 cm。");
+  put("evidence",rows.map((r,i)=>names[i]+"　"+r.series+" / "+r.run+"　"+r.reference.slice(0,12)+
+    (r.camera?"　相机仅记录":"")+"　累计失载 "+num(r.unloaded_s,3)+" s").join("。 "));
+  let max=Math.max(.01,...sectors.map(r=>Math.abs(r[4])));
+  sectors.forEach((r,j)=>{
+    const b=document.createElement("button");
+    b.className=r[4]>=0?"a":"b";
+    b.innerHTML="<small>"+(j===0?"首段":j===sectors.length-1?"末段":j+"–"+(j+1)+" km")+"</small>"+
+      '<i style="width:'+Math.max(1,Math.abs(r[4])*91/max)+'%"></i>'+signed(r[4]);
+    b.onclick=()=>{el("range").value="sector";go(at((r[0]+r[1])/2))};
+    el("splits").append(b);
+  });
+}
+let data,n,pos,low,high,mapPoints,leftPad,rightPad,timer=null;
+const val=(i,c)=>data[i*33+c],station=i=>val(i,0),pair=(i,channel)=>[val(i,5+channel),val(i,19+channel)];
+function at(s){
+  let a=0,b=n-1;
+  while(b-a>1){let m=(a+b)>>1;if(station(m)<s)a=m;else b=m}
+  return Math.abs(station(a)-s)<Math.abs(station(b)-s)?a:b;
+}
+function setup(id){
+  const canvas=el(id),rect=canvas.getBoundingClientRect(),ctx=canvas.getContext("2d"),dpr=Math.min(devicePixelRatio,2);
+  const w=rect.width,h=rect.height;
+  canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+  ctx.scale(dpr,dpr);ctx.lineCap="round";ctx.lineJoin="round";ctx.font="12px system-ui";
+  return [ctx,w,h];
+}
+const color=k=>getComputedStyle(document.documentElement).getPropertyValue("--"+k).trim();
+function stroke(c,points,ink,thickness,dash=[]){
+  c.beginPath();
+  for(const p of points)c.lineTo(...p);
+  c.strokeStyle=ink;c.lineWidth=thickness;c.setLineDash(dash);c.stroke();c.setLineDash([]);
+}
+function road(){
+  const [c,w,h]=setup("map"),cols=[1,3,5+Number(el("lines").value),19+Number(el("lines").value)];
+  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+  for(let j=low;j<=high;j++)for(let k of cols){
+    const x=val(j,k),y=val(j,k+1);
+    x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);y1=Math.max(y,y1)
+  }
+  const z=Math.min((w-38)/Math.max(.01,x1-x0),(h-42)/Math.max(.01,y1-y0));
+  const point=(i,k)=>[w/2+(val(i,k)-(x0+x1)/2)*z,h/2-(val(i,k+1)-(y0+y1)/2)*z];
+  const paths=cols.map(k=>Array.from({length:high-low+1},(_,j)=>point(j+low,k)));
+  const scale=[1,2,5,10,20,50,100,200,500,1000].filter(x=>x*z<=75).pop()||1;
+  const grid=scale*z;
+  c.lineWidth=.6;c.strokeStyle=color("edge");c.beginPath();
+  for(let x=0;x<w;x+=grid){c.moveTo(x,0);c.lineTo(x,h)}
+  for(let y=0;y<h;y+=grid){c.moveTo(0,y);c.lineTo(w,y)}
+  c.stroke();
+  c.beginPath();for(let p of paths[0])c.lineTo(...p);
+  for(let j=paths[1].length-1;j>=0;j--)c.lineTo(...paths[1][j]);
+  c.closePath();c.fillStyle=color("road");c.fill();
+  for(let j of [0,1])stroke(c,paths[j],color("side"),.85);
+  const wide=high-low<500;
+  stroke(c,paths[2],color("a"),wide?2.8:2);
+  stroke(c,paths[3],color("b"),wide?2.6:1.7,wide?[6,5]:[3,4]);
+  const p=pos-low;
+  if(wide)stroke(c,[paths[0][p],paths[1][p]],color("ink"),1,[2,3]);
+  for(let j of [2,3]){
+    const [x,y]=paths[j][p];
+    c.beginPath();if(j===2)c.arc(x,y,5,0,Math.PI*2);else{c.moveTo(x,y-6);c.lineTo(x+6,y);c.lineTo(x,y+6);c.lineTo(x-6,y);c.closePath()}
+    c.fillStyle=color(j===2?"a":"b");c.fill();c.lineWidth=1.5;c.strokeStyle=color("paper");c.stroke()
+  }
+  mapPoints=paths.slice(2);
+  c.fillStyle=color("ink");c.fillText("↑ 北",12,18);c.fillText(scale+" m",12,h-17);
+  stroke(c,[[12,h-12],[12,h-8],[12+grid,h-8],[12+grid,h-12]],color("ink"),1.3);
+  put("scale",num(station(low),0)+"–"+num(station(high),0)+" m　路宽 "+num(Math.hypot(val(pos,1)-val(pos,3),val(pos,2)-val(pos,4)))+" m");
+}
+function graph(){
+  const [c,w,h]=setup("graph"),[ch,_,unit,d]=metrics[el("metric").selectedIndex];
+  const gap=ch===8;
+  const read=i=>gap?[station(i)<gates[0]?0:station(i)>gates[1]?
+    rows[1].gate_interval_s-rows[0].gate_interval_s:pair(i,8)[1]-pair(i,8)[0]]:pair(i,ch);
+  let bottom=0,top=ch===2||ch===13?60:1;
+  for(let i=low;i<=high;i++){const v=read(i);bottom=Math.min(bottom,...v);top=Math.max(top,...v)}
+  leftPad=45;rightPad=w-22;
+  const x=i=>leftPad+(station(i)-station(low))*(rightPad-leftPad)/(station(high)-station(low));
+  const y=v=>h-28-(h-46)*(v-bottom)/(top-bottom);
+  c.fillStyle=color("muted");c.textAlign="right";
+  for(let j=0;j<=4;j++){
+    let v=bottom+(top-bottom)*j/4;
+    stroke(c,[[leftPad,y(v)],[rightPad,y(v)]],color("edge"),1);
+    c.fillText(num(v,top-bottom>=20?0:1),leftPad-7,y(v)+4)
+  }
+  c.textAlign="center";
+  const ticks=w>540?6:3;
+  for(let j=0;j<=ticks;j++){
+    const i=Math.round(low+(high-low)*j/ticks);
+    c.fillText(num(station(i),0),x(i),h-8)
+  }
+  for(let j=0;j<(gap?1:2);j++){
+    const ink=color(gap?"ink":j?"b":"a");
+    const line=Array.from({length:high-low+1},(_,k)=>[x(low+k),y(read(low+k)[j])]);
+    stroke(c,line,ink,2,j?[6,4]:[]);
+    c.fillStyle=ink;c.beginPath();c.arc(x(pos),y(read(pos)[j]),4,0,Math.PI*2);c.fill()
+  }
+  stroke(c,[[x(pos),9],[x(pos),h-28]],color("muted"),1,[3,3]);
+  const values=read(pos);
+  put("readout",gap?"清华适配 − 我方　"+signed(values[0])+" s":"我方 "+num(values[0],d)+"　清华适配 "+num(values[1],d)+" "+unit);
+}
+function draw(){
+  const s=station(pos),mode=el("range").value;
+  let idx=sectors.findIndex(r=>s<r[1]);if(idx<0)idx=sectors.length-1;
+  const sec=sectors[idx];
+  if(mode==="all"){low=0;high=n-1}
+  else if(mode==="sector"){low=Math.min(pos,at(sec[0]));high=Math.max(pos,at(sec[1]))}
+  else{const width=Number(mode),start=Math.max(0,Math.min(station(n-1)-width,s-width/2));low=at(start);high=at(start+width)}
+  Array.from(el("splits").children).forEach((b,j)=>b.setAttribute("aria-pressed",String(idx===j)));
+  put("split",num(sec[0],1)+"–"+num(sec[1],1)+" m　我方 "+num(sec[2],3)+" s　清华适配 "+num(sec[3],3)+" s　差 "+signed(sec[4])+" s");
+  put("station",km(s));el("position").value=pos;
+  const bend=turns.reduce((best,i)=>Math.abs(pos-i)<Math.abs(pos-best)?i:best,turns[0]);
+  el("bends").value=Math.abs(pos-bend)<2?String(bend):"";
+  const t=pair(pos,8);
+  put("gap",s<gates[0]?"计时门前":s>gates[1]?"计时门后":"累计差 "+signed(t[1]-t[0])+" s");
+  el("values").innerHTML=metrics.slice(0,-1).map(([j,label,u,d])=>"<tr><td>"+label+" "+u+"</td>"+
+    pair(pos,j).map(v=>"<td>"+num(v,d)+"</td>").join("")+"</tr>").join("");
+  const hit=rows.findIndex(r=>Math.abs(s-r.held_margin_at_m)<.6);
+  put("info",hit<0?"两车位置相距 "+num(Math.hypot(val(pos,5)-val(pos,19),val(pos,6)-val(pos,20)))+" m":
+    names[hit]+"在 "+num(rows[hit].held_margin_at_m,2)+" m 处的保守余量为 "+num(rows[hit].held_margin_m*100,1)+" cm，按留出观测复核。");
+  road();graph();
+}
+function stop(){clearInterval(timer);timer=null;put("play","沿线播放")}
+function go(i){stop();pos=Math.min(n-1,Math.max(0,i));draw()}
+function bind(){
+  el("position").max=n-1;
+  el("position").oninput=e=>go(+e.target.value);
+  for(const id of ["metric","lines","range"])el(id).onchange=draw;
+  for(const [k,label,u] of metrics)el("metric").add(new Option(label+" · "+u,k));
+  el("bends").add(new Option("选择弯道",""));
+  for(const i of turns)el("bends").add(new Option(km(station(i)),i));
+  function turn(i){el("range").value="96";go(i)}
+  el("bends").onchange=e=>{if(e.target.value)turn(+e.target.value)};
+  el("prev").onclick=()=>turn(turns.filter(i=>i<pos-1).pop()??turns[turns.length-1]);
+  el("next").onclick=()=>turn(turns.find(i=>i>pos+1)??turns[0]);
+  el("back").onclick=()=>go(pos-1);el("forward").onclick=()=>go(pos+1);
+  el("full").onclick=()=>{el("range").value="all";draw()};
+  el("graph").onclick=e=>go(at(station(low)+(station(high)-station(low))*Math.max(0,Math.min(1,(e.offsetX-leftPad)/(rightPad-leftPad)))));
+  el("map").onclick=e=>{
+    let target=pos,d=Infinity;
+    for(const path of mapPoints)path.forEach(([x,y],i)=>{let err=(x-e.offsetX)**2+(y-e.offsetY)**2;if(err<d){target=i+low;d=err}});
+    if(el("range").value==="all"||el("range").value==="sector")el("range").value="96";
+    go(target)
+  };
+  el("play").onclick=()=>{
+    if(timer){stop();return}
+    if(pos===n-1)pos=0;
+    let time=val(pos,13),last=performance.now();
+    put("play","暂停");timer=setInterval(()=>{
+      const now=performance.now(),start=pos;
+      time+=Number(el("rate").value)*(now-last)/1000;last=now;
+      while(pos<n-1 && val(pos+1,13)<=time)pos++;
+      if(pos!==start)draw();
+      if(pos===n-1)stop()
+    },45)
+  };
+  window.addEventListener("resize",draw);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw)
+}
+async function start(){
+  overview();
+  const raw=Uint8Array.from(atob(payload),x=>x.charCodeAt(0));
+  const stream=new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"));
+  data=new Float32Array(await new Response(stream).arrayBuffer());
+  n=data.length/33;pos=at(4005);bind();draw();
+  document.documentElement.dataset.ready="1";
+}
+start().catch(error=>{put("status","数据加载失败，请用新版 Chrome 或 Edge 打开。"+error.message);console.error(error)});
+</script>
+</html>

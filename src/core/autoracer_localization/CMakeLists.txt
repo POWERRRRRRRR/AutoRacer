@@ -3,6 +3,9 @@ project(autoracer_localization)
 
 find_package(ament_cmake REQUIRED)
 
+install(DIRECTORY include/ DESTINATION include)
+ament_export_include_directories(include)
+
 install(DIRECTORY config launch
   DESTINATION share/${PROJECT_NAME}
 )

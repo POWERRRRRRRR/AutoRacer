@@ -679,6 +679,38 @@ def test_real_start_launch_rejects_wrong_owner_and_retains_cleanup_fault(episode
     assert not report["cleanup_complete"] and not report["stop_confirmed"]
 
 
+@pytest.mark.parametrize("failure", ["", "foreign", "empty", "reused", "new_session"])
+def test_empty_environment_requires_same_process_and_owner(monkeypatch, failure):
+    owner = str(uuid.uuid4())
+    marker = f"AUTORACER_RC_OWNER={owner}".encode()
+    path = recording.Path
+    process = path("/proc/1234")
+    monkeypatch.setattr(path, "iterdir", lambda p: iter([process]))
+    reads = []
+    signals = []
+
+    def read(p):
+        if p.name == "stat":
+            session = 4321 if reads and failure == "new_session" else 1234
+            started = 99 if reads and failure == "reused" else 1
+            return f"1234 (test) S 1 1234 {session} ".encode() + b"0 " * 15 + str(started).encode()
+        assert p == process / "environ"
+        reads.append(p)
+        if failure == "foreign":
+            return b"AUTORACER_RC_OWNER=other\0"
+        return b"" if len(reads) == 1 or failure == "empty" else marker + b"\0"
+
+    monkeypatch.setattr(path, "read_bytes", read)
+    monkeypatch.setattr(recording.os, "killpg", lambda *args: signals.append(args))
+    if not failure:
+        assert recording.group_alive(1234, owner)
+    else:
+        with pytest.raises(RuntimeError, match="ownership"):
+            recording.stop_group(1234, owner, "graph")
+    assert len(reads) == {"": 2, "empty": 4}.get(failure, 1)
+    assert not signals
+
+
 def test_escalation_revalidates_ownership_before_each_signal(monkeypatch):
     sent = []
     probes = []

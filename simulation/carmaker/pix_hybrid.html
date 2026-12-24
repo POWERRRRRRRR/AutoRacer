@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>天门山 · 加载三维场景</title>
+<style>
+:root{color-scheme:dark;--mint:#bafa9e;--text:#eff5ef;--glass:#101b1df2;--edge:#ffffff29}
+*{box-sizing:border-box}body{background:#10191b;color:var(--text);margin:0;font:14px system-ui,"Microsoft YaHei",sans-serif;overflow:hidden}
+main{display:grid;height:100dvh;grid-template-rows:auto 1fr auto}header,footer,.row,nav,.tag,.metrics{display:flex;align-items:center;gap:10px}
+header,footer{padding:12px 20px;background:#121c1f;flex-wrap:wrap}header{border-bottom:1px solid var(--edge)}
+footer{border-top:1px solid var(--edge)}button,select,.tag,nav{border:1px solid var(--edge);background:#1c282b;color:inherit;border-radius:8px;font:inherit;padding:8px 12px}
+button,select,label,input{cursor:pointer}button:hover,select:hover{border-color:var(--mint)}nav{padding:3px;gap:0;background:#0c1517}
+nav button{border-color:transparent;background:transparent;color:#adbcbd;padding:6px 14px;border-radius:5px}
+button.on,#play{background:var(--mint);color:#132113;font-weight:650}button:focus-visible,select:focus-visible{outline:2px solid var(--mint)}
+h1{display:flex;align-items:center;gap:12px;font-size:17px;letter-spacing:.06em;margin:0 14px 0 0}
+h1 b{font:italic 800 19px system-ui;color:var(--mint)}.fill{flex:1}input{accent-color:var(--mint)}
+#stage{position:relative;overflow:hidden;min-height:0;background:radial-gradient(#26383b,#0d1618)}
+#gl,#labels{position:absolute;width:100%;height:100%;touch-action:none}#labels,.metrics,#key{pointer-events:none}
+#gl{cursor:grab}#gl:active{cursor:grabbing}.tag,.metrics,#key{position:absolute;left:20px;top:18px;background:var(--glass);padding:10px 15px;border:1px solid var(--edge);border-radius:10px}
+.metrics{font-size:12px;gap:16px}#km{font:600 22px ui-monospace,monospace;color:var(--mint)}small{font:13px system-ui}
+.tag{left:auto;right:20px;font:12px ui-monospace,monospace;color:#c5d5d5}
+#key{top:82px;line-height:2;font-size:13px}#help{font-size:12px;color:#abbbbc}#loading{position:absolute;inset:0;background:#0b1519f7;padding-top:40vh;text-align:center;z-index:5}#loading strong{font:17px system-ui;color:var(--mint)}
+#profile{width:100%;height:24px;cursor:crosshair;display:block}#seek{margin:0;display:block;width:100%;height:13px}
+#strip{flex:1;min-width:155px}#play{min-width:94px}#about{max-width:min(94vw,560px);background:#152124;color:inherit;border:1px solid #42535a;line-height:1.75;padding:24px;border-radius:16px}::backdrop{background:#020706a6}
+.clean main{grid-template-rows:1fr}.clean :is(header,footer,.metrics,.tag,#key,#labels){display:none}
+[hidden]{display:none!important}#fps{color:var(--mint)}
+@media(max-width:1100px){header,footer{padding:8px;gap:6px}button,select,nav button{font-size:12px;padding:6px 8px}h1{font-size:14px}#help{display:none}.metrics,.tag{top:8px;padding:6px 9px}.metrics{left:8px}.tag{right:8px}#info{display:none}}
+@media(max-width:675px){h1,#prev,#next,#z,#detail,#lineLabel{display:none}#strip{order:-1;flex-basis:100%}#km{font-size:15px}header .fill{display:none}#play{min-width:72px}}
+</style>
+<main>
+<header>
+<h1><b>TM99</b> 天门山</h1>
+<nav><button id="ride">沿线</button><button id="body">车载</button><button id="steer">驾驶</button><button id="free">自由</button><button id="orbit">环绕</button><button id="wide">全图</button></nav>
+<div class="fill"></div>
+<select id="layer" aria-label="图层"><option value="0">混合场景</option><option value="4">关闭 AI 补色</option><option value="5">仅纹理网格</option><option value="1">几何网格</option><option value="2">检查来源</option><option value="3">高程</option></select>
+<label id="lineLabel"><input type="checkbox" id="line"> 轴线</label>
+<button id="reset">复位</button><button id="aboutBtn">说明</button><button id="fs">全屏</button>
+</header>
+<section id="stage">
+<canvas id="gl"></canvas><canvas id="labels"></canvas>
+<div class="metrics"><span id="km"></span><span id="z"></span><span id="detail"></span></div>
+<div class="tag"><span id="info"></span><span id="fps">静止</span></div>
+<div id="key" hidden>实拍投影保留颜色<br><span style="color:#ff9832">橙色　AI 补色</span><br><span style="color:#58b9ff">蓝色　插值与估计</span><br><span style="color:#d0aaff">紫色　估计远景</span><br><span style="color:#ff577c">红色　有网格缺纹理</span></div>
+<div id="loading"><strong>正在解码三维地图…</strong></div>
+</section>
+<footer>
+<button id="play">▶ 播放</button><select id="speed" aria-label="速度"></select>
+<button id="prev" title="后退">−</button>
+<div id="strip"><canvas id="profile"></canvas><input aria-label="位置" id="seek" type="range" min="0" max="10658" step="0.05" value="1080"></div>
+<button id="next" title="前进">＋</button>
+<select id="jump" aria-label="选择路段"></select>
+<div id="help"></div>
+</footer>
+</main>
+<dialog id="about"><button id="close" style="float:right">关闭</button><h2>天门山 · 固定三维场景</h2>
+<p>沿线按道路轴线移动。车载按一次历史 CarMaker 下坡的 50 Hz 位姿移动，安装高度 1.50 m，俯角 6°。滚轮调整视场，拖动转头。空格播放，H 隐藏或恢复界面。</p>
+<p>驾驶模式下 W / S 前进和倒车，A / D 转向，空格制动。视点在路面三角形内运动，到达边缘时停止。仅模拟视点运动，不检验整车边界或抓地力。</p>
+<p>自由模式继承当前视角。W / S 前后，A / D 横移，Q / E 升降，按住 Shift 加速。拖动改变航向和俯仰。可穿过物体，无车辆动力学或碰撞约束。全图可选路段，双击进入环绕。</p>
+<p>道路与侧面来自测量断面和激光轮廓。高斯层由点云和颜色拟合，远山深度为估计，低视差远景和天空按方向采样。蓝色包括基于邻近激光回波推算的隧道补面。MI-GAN 仅离线补侧面纹理。来源检查在近处显示高精度标记，远处简化网格只用于预览。</p>
+<p>原始采集以道路沿线为主。遮挡后方、隧道、远景和大幅偏航处可能缺失或错色。此版仅作视觉研究，不参与定位、路面接触或控制。</p>
+</dialog>
+DATA_BLOCKS
+<script>
+const META=HYBRID_META;
+HYBRID_JS
+</script>
+</html>

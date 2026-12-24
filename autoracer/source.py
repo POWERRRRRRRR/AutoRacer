@@ -22,8 +22,21 @@ SOURCE_TYPES = {
     "courses": {"csv", "json"},
     "tools": {"py", "yaml", "patch"},
     "simulation/plan5": set("xml h cpp c sh py yaml json tcl sha256".split()),
+    "simulation/carmaker": {"py", "cpp", "h", "cu"},
+    "simulation/indoor": {"py", "cpp"},
 }
 EXCEPTIONS = {
+    "simulation/carmaker/pix_view.html",
+    "simulation/carmaker/pix_sensor_view.html",
+    "simulation/carmaker/pix_compare.html",
+    "simulation/carmaker/pix_fit.html",
+    "simulation/carmaker/pix_fit_course.html",
+    "simulation/carmaker/pix_fit_distill.html",
+    "simulation/carmaker/pix_fit_hd.html",
+    "simulation/carmaker/pix_fit_view.html",
+    "simulation/carmaker/pix_fit_build.sh",
+    "simulation/carmaker/pix_hybrid.html",
+    "simulation/carmaker/pix_hybrid.js",
     "src/platform/hooke2/hooke2_description/mesh/dtv.fbx",
     "simulation/plan5/project/src/Makefile",
     *("simulation/plan5/host/" + name for name in
@@ -36,6 +49,7 @@ EXCEPTIONS = {
 
 def implementation_files(root=ROOT, *, parts=None):
     files = [] if parts else ["AutoRacer", ".gitattributes", "defaults.env", "migration.sha256", "tests/verify_isolation.sh",
+             "tests/tm99_nodes.py", "tests/tm99_gnss.cpp", "tests/tm99_observer.cpp", "tests/tm99_control.cpp",
              "docs/rc_temporary_steering_polarity.md", *MISSION_EXAMPLES]
     for part, extensions in SOURCE_TYPES.items():
         if parts and part not in parts:
@@ -123,7 +137,7 @@ def _rc_inputs(root, course, services):
         "rviz_initial_pose": ("manual_initial_pose_bridge.py", "manual_initial_pose_bridge"),
         "indoor_perception": ("avoidance.py", "avoidance_node.py", "indoor_contract.py",
                               "indoor_perception.py", "indoor_perception_node.py", "indoor_planning.py",
-                              "zed_depth_worker.py", "indoor_grid_kernel.cpp", "rc_indoor_perception",
+                              "zed_depth_worker.py", "indoor_grid_kernel.cpp", "indoor_algorithms.cpp", "rc_indoor_perception",
                               "rc_obstacle_avoidance"),
     }
     optional = set()

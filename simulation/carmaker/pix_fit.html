@@ -1,0 +1,73 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>天门山 · 三维重建对照</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1680px;padding:2vh 3vw 3vh;background:#101719;color:#e5eae5;font:15px/1.5 system-ui,sans-serif}header,.line,nav,figcaption,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header,figcaption{justify-content:space-between}h1{font-size:clamp(20px,2vw,28px);font-weight:550;margin:0}small,.sub,span{color:#a5b7b7}small{letter-spacing:.08em}button,select{cursor:pointer;background:#1b272b;border:1px solid #334448;border-radius:6px;padding:7px 12px;font:inherit;color:inherit}button:hover{border-color:#81ceb3}button[aria-pressed=true],#play{background:#8fd6bc;color:#102d28;border-color:#8fd6bc}nav{padding:14px 0 10px}input{accent-color:#8fd6bc;min-width:100px;flex:1}#read{min-width:135px;text-align:center;color:#a9e8d3;font-variant-numeric:tabular-nums}.line{padding:6px 0 12px}main{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}figure{margin:0;min-width:0;background:#192326;border-radius:7px;overflow:hidden}img{width:100%;display:block;cursor:zoom-in;background:#0a1011}figcaption{padding:6px 10px;font-size:14px}figcaption span{font-size:12px}article{padding:14px 20px;border:1px solid #344446;border-radius:7px;align-content:center;color:#b8c9c9}h3{font-weight:500;color:#98e5c8;margin:0 0 8px}footer{margin-top:14px;font-size:13px;color:#a3b6b5}dialog{padding:0;border:0;background:#1b272b;color:white;max-width:92vw}dialog img{cursor:zoom-out;width:min(1150px,92vw);max-height:84vh;object-fit:contain}dialog::backdrop{background:#000c}#mode{display:flex;gap:4px;flex-wrap:wrap;margin-right:auto}
+@media(max-width:960px){main{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:620px){main{grid-template-columns:1fr}body{font-size:14px}}
+</style>
+<header><h1>天门山 · 三维重建对照</h1><small>TM99　 /　 HOOKE　 ·　 视觉研究</small></header>
+<nav><div id="mode"></div><select id="place" aria-label="路段"></select><select id="stage" aria-label="重建版本"><option value="3">精细版 · 近景加密</option><option value="2">第二轮 · 广角与远景</option><option value="1">第一轮 · 标准拟合</option><option value="0">训练前 · 仅斜视</option></select></nav>
+<div class="line"><button id="play">播放</button><button id="reset">回到机位</button><input id="slider" aria-label="机位" type="range" min="0" value="6"><output id="read"></output></div>
+<main id="grid"></main>
+<footer>选择图像可放大　 ·　 左右方向键逐帧看　 ·　 本页展示固定世界场景的预渲染结果。精细版车头画面使用实测道路网格，实拍评分只评估高斯渲染。灰区、模糊与错误几何均保留。</footer>
+<dialog id="zoom"><img alt="放大画面"><figcaption></figcaption></dialog>
+<script>
+const cases=/*CASES*/, el=id=>document.getElementById(id), $=el,
+ names=['Mip-Splatting'], labels=['抗锯齿高斯'],
+ modes=['车头横移','沿路行驶','实拍核对'], photos=['上山 · 1','上山 · 2','下山 · 1','下山 · 2']
+let mode=0, timer=null, step=1
+const current=()=>cases[+$('place').value]
+function stop(){clearInterval(timer); timer=null;$('play').textContent='播放'}
+function choose(k){
+ stop();mode=k
+ if(k!==2&&+$('stage').value===0)$('stage').value='3'
+ $('slider').max=[12,18,current().gt.length-1][k]
+ $('slider').value=[6,9,0][k]
+ Array.from($('mode').children).forEach((b,i)=>b.setAttribute('aria-pressed',i===mode))
+ draw()
+}
+function draw(){
+ const c=current(), s=+$('stage').value, i=+$('slider').value, data=[], [ch,num]=c.ids[mode===2?i:0]
+ $('read').textContent=mode===0?'右移 '+((i-6)*.2).toFixed(1)+' m':mode===1?'车身帧 '+(c.frame+i-9):'实拍 '+(i+1)+' / '+c.gt.length
+ let note
+ for(let m=0;m<names.length;m++){
+  const v=c.variants[m][s]
+  data.push([names[m],mode===2?'MAE '+v.metrics[i][0].toFixed(2)+' · SSIM '+v.metrics[i][1].toFixed(3):labels[m], mode===2?v.side[i]:v.body[mode?13+i:i]])
+ }
+ if(mode===2){
+  data.push(['采集原片',photos[ch]+' · '+num,c.gt[i]],['Mip · 训练前','相同机位',c.variants[0][0].side[i]])
+  note='<h3>真实斜向相机</h3>采集图像已去畸变并统一视场。训练未使用此照片。RGB 平均绝对误差越小越好，亮度结构相似度越高越好。隧道较暗，误差偏小。'
+ }else{
+  data.push(['旧版 · 空间合成','固定在中心帧',c.old[0]],['旧版 · 混合地图','固定在中心帧',c.old[1]])
+  note='<h3>假定前视机位</h3>旧版画面仅作静态参照。点击回到机位可比对同一帧。没有同机位前视实拍，不能据此确认真实成像。'
+ }
+ if($('grid').children.length!==4){
+  $('grid').innerHTML='<figure><img><figcaption></figcaption></figure>'.repeat(3)+'<article></article>'
+  document.querySelectorAll('figure img').forEach(im=>im.onclick=()=>{stop();$('zoom').firstChild.src=im.src;$('zoom').lastChild.textContent=im.alt;$('zoom').showModal()})
+ }
+ data.forEach(([title,caption,src],k)=>{
+  const fig=$('grid').children[k]
+  fig.firstChild.src='data:image/webp;base64,'+src;fig.firstChild.alt=title+'　'+caption
+  fig.lastChild.innerHTML=title+'<span>'+caption+'</span>'
+ })
+ $('grid').lastChild.innerHTML=note
+}
+function advance(by,cycle){
+ const t=$('slider'), max=+t.max
+ let next=+t.value+by
+ if(cycle&&(next<0||next>max)){step=-step;next=+t.value+step}
+ t.value=Math.max(0,Math.min(max,next));draw()
+}
+cases.forEach((c,i)=>$('place').add(new Option((c.center/1000).toFixed(3)+' km　'+(c.center===4940?'隧道':c.center===9400?'回头弯':c.center===3400?'直道':c.center===1080?'逆光弯':c.center===8975?'长直道':'山路'),i)))
+modes.forEach((s,i)=>{const b=document.createElement('button');b.textContent=s;b.onclick=()=>choose(i);$('mode').appendChild(b)})
+$('place').value=String(Math.max(0,cases.findIndex(c=>c.center===9400)))
+$('play').onclick=()=>{if(timer){stop();return}step=1;$('play').textContent='暂停';timer=setInterval(()=>advance(step,true),[130,100,1550][mode])}
+$('reset').onclick=()=>choose(mode)
+$('stage').onchange=()=>{stop();if(+$('stage').value===0)choose(2);else draw()}
+$('place').onchange=()=>choose(mode)
+$('slider').oninput=()=>{stop();draw()}
+$('zoom').onclick=()=>$('zoom').close()
+onkeydown=e=>{if(['SELECT','INPUT'].includes(e.target.tagName)||$('zoom').open)return;if(e.key.startsWith('Arrow')){stop();advance(e.key==='ArrowLeft'?-1:1,false)}}
+choose(0)
+</script></html>

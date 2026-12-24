@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>天门山 · Mip-Splatting</title>
+<style>
+:root{color-scheme:dark;--bg:#101719;--fg:#e3eeed;--muted:#a0b2b4;--hi:#98dfc5;--line:#314044}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,sans-serif;margin:0 auto;max-width:1780px;padding:2vh 3vw 4vh}
+h1,h2{font-weight:550;letter-spacing:.02em;margin:0 auto 0 0;font-size:clamp(20px,2vw,28px)}h2{font-size:20px}header,nav,section,.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:10px 0}
+span,p,small{color:var(--muted)}small{font-size:13px}p{margin:8px 0}button,select,input,a{font:inherit;color:inherit;background:#172327;border-radius:5px;border:1px solid var(--line);padding:6px 10px}
+button,select,a{cursor:pointer}a{text-decoration:none}button:hover,select:hover,a:hover{border-color:var(--hi)}button.active,#play{background:var(--hi);color:var(--bg);border-color:var(--hi)}
+input{width:100px}input[type=range]{accent-color:var(--hi);flex:1;min-width:100px}output,strong{font-variant-numeric:tabular-nums;color:var(--hi);font-weight:500}
+#clock{min-width:230px;font-size:17px;text-align:right}video{width:min(100%,960px);display:block;margin:auto;max-height:55vh;object-fit:contain;background:#081013;border-radius:6px}
+.track{display:block;width:100%;height:85px;cursor:crosshair;background:#1a2528;border-radius:5px}
+figure{margin:0;background:#182427;border-radius:6px;overflow:hidden}figure img{display:block;width:100%;cursor:zoom-in}figcaption{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px}figcaption span{font-size:13px}
+#photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}hr{border:0;border-top:1px solid var(--line);margin:18px 0}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:right;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
+th{color:var(--muted);font-weight:450}td:first-child,th:first-child{text-align:left}
+dialog{max-width:94vw;background:#172427;color:var(--fg);border:0;padding:0}dialog img{display:block;width:min(1100px,92vw);max-height:87vh;object-fit:contain;cursor:zoom-out}dialog::backdrop{background:#000d}#error{color:#fac78e}
+@media(max-width:860px){#photos{grid-template-columns:1fr 1fr}body{font-size:14px}#clock{min-width:0}}
+@media(max-width:560px){#photos{grid-template-columns:1fr}}
+#capture,#journey{width:min(89vw,1200px);padding:8px 20px 20px}
+#capture video,#journey video{width:100%;max-height:62vh}
+#journey header output{font-size:17px}
+#photos.triptych{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:830px){#photos.triptych{grid-template-columns:1fr}}
+#films{display:grid;gap:12px;margin:12px auto}
+#films.split{grid-template-columns:repeat(2,minmax(0,1fr))}
+#films figure{background:transparent}
+#films figcaption{max-width:960px;margin:0 auto;padding:5px 0;color:var(--muted)}
+#films:not(.split) figcaption,#films:not(.split) #previous{display:none}
+#films.split figure:last-child figcaption{color:var(--hi)}
+#films video{max-width:100%}
+#films.split video{width:100%}
+@media(max-width:680px){#films.split{grid-template-columns:1fr}#films.split video{max-height:31vh}}
+</style>
+<header><h1>天门山　/　Mip-Splatting</h1><span id="status"></span><button id="race" hidden>CarMaker 全程</button><button id="sim" hidden>故障停车 · 34 s</button><a id="fly" href="explore.html">进入三维场景 ↗</a></header>
+<nav><button id="play">播放</button><button id="compare" aria-pressed="false">同机位对比</button><button id="back">上一帧</button><button id="next">下一帧</button>
+<select id="speed" aria-label="倍速"><option value=".5">0.5 ×</option><option value="1" selected>1 ×</option><option value="2">2 ×</option><option value="4">4 ×</option><option value="8">8 ×</option></select>
+<input id="position" type="range" aria-label="时间轴" value="0" min="0"><output id="clock"></output></nav>
+<div id="films">
+<figure id="previous"><figcaption>上一版　·　连续场景</figcaption><video muted playsinline id="before" preload="none"></video></figure>
+<figure><figcaption>本版　·　地面与远景优化</figcaption><video id="drive" muted playsinline preload="auto" src="TM99-Mip.mp4"></video></figure>
+</div>
+<div class="row"><span>跳转里程</span><input id="meters" type="number" aria-label="里程" min="0" value="9400"><span>米</span><button id="go">前往</button><select id="jump" aria-label="关注路段"></select><button id="link">看附近实拍</button><span id="error"></span></div>
+<small>历史车身轨迹 · 假定车头机位 · 960 × 600 · 10 Hz。「同机位对比」并列播放两版，暂停后按 ← → 对齐到同一拍检查。「进入三维场景」可从当前帧自由移动，直接加载三维数据。缺少同机位的车头实拍。</small>
+<hr>
+<header><h2>实拍核对</h2><select id="rank" aria-label="排列"><option value="-1">按里程</option><option value="0">Mip 误差最大</option></select>
+<button id="prevPhoto">上一张</button><select id="ref" aria-label="照片"></select><button id="nextPhoto">下一张</button><button id="seekPhoto">视频跳到附近</button></header>
+<canvas id="chart" class="track" width="1500" height="90"></canvas>
+<small>横轴为地图里程。柱高表示 Mip-Splatting 与对应实拍的 RGB 平均绝对误差，可点击查看样本。</small>
+<div id="photos"></div>
+<small>实拍为上下山斜向相机。每张都使用相同的机位、78° 水平视场和 320 × 192 像素。使用与三维浏览相同的压缩场景资产，在网页图片编码前评分。点击画面放大。</small>
+<hr>
+<header><h2>实拍误差与前视耗时</h2><select id="scope" aria-label="统计范围"></select></header>
+<div class="wrap"><table><thead><tr><th>方案</th><th>照片数</th><th>RGB 误差 ↓</th><th>误差 P95 ↓</th><th>亮度 SSIM ↑</th><th>边缘误差 ↓</th><th>整程前视 P95</th></tr></thead><tbody id="table"></tbody></table></div>
+<p>前视耗时在 B1 的 RTX 4090 上测得，统计全程预载后的相机渲染与读回，含可见性筛选和道路绘制。两次测试并发负载不同。未计入初次预载、视频编码及仿真调度。照片已反复用于回归，未做独立前视验证。</p>
+<header><h2>分块交界处</h2><select id="seams" aria-label="接缝"></select><button id="goSeam">查看交界帧</button></header>
+<p id="seamText"></p><small>在每个旧交界的首帧，分别从前后 8 米处加载场景，再用同一机位重绘。这里显示两次相对原图的最大 RGB 平均绝对差。差为零表示缓存切换不改变该机位，不代表移动时没有闪烁。全程逐帧从同一三维场景渲染。</small>
+<dialog id="capture">
+<header><h2>CarMaker　/　前视相机旁路</h2><button id="switchLive">左右对照</button><button id="closeLive">关闭</button></header>
+<video muted controls playsinline preload="metadata" id="live" src="TM99-CarMaker.mp4"></video>
+<p>仿真时钟 10 Hz · 第 12 秒切断卫星和激光观测，随后制动停车，后半段为停车观察。相机跟随当拍车身，图像未送入驾驶算法。</p>
+<small>左右对照使用同一工况的两次闭环记录，逐拍核对车身轨迹。左侧是上一版，右侧是本版。主页面的全程视频使用已保存的轨迹。</small>
+</dialog>
+<dialog id="journey">
+<header><h2>CarMaker　/　全程相机旁路</h2><output id="telemetry"></output><button id="closeTrip">关闭</button></header>
+<video muted playsinline controls preload="none" id="full"></video>
+<div class="row"><button id="prevTick">上一帧</button><button id="nextTick">下一帧</button>
+<select id="tripPoint" aria-label="按本次闭环里程跳转"></select><button id="sameRoad">跳至主画面附近里程</button>
+<a id="tripScene" target="_blank" rel="noopener">从这一帧进入三维场景 ↗</a>
+<span id="tripStatus"></span></div>
+<small id="tripNote"></small>
+</dialog>
+<dialog id="zoom"><img alt="放大图"><figcaption></figcaption></dialog>
+<script>
+'use strict'
+const d=/*DATA*/, $=id=>document.getElementById(id), movie=$('drive'), slider=$('position')
+const labels=d.paired?['上一版 · 连续场景','本版 · 地面与远景优化']:['Mip-Splatting'], channels=['上山 1','上山 2','下山 1','下山 2']
+$('photos').classList.toggle('triptych',!!d.paired)
+const km=s=>(s/1000).toFixed(3)+' km', end=d.stations.length-1
+const nearest=(a,v)=>a.reduce((b,s,i)=>Math.abs(s-v)<Math.abs(a[b]-v)?i:b,0)
+const live=$('live'),capture=$('capture')
+function availability(){
+ if(Math.abs(live.duration-34.1)<.03)$('sim').hidden=false
+}
+live.addEventListener('loadedmetadata',availability)
+if(live.readyState)availability()
+$('sim').onclick=()=>{movie.pause();capture.showModal();live.play().catch(()=>{})}
+$('closeLive').onclick=()=>capture.close()
+capture.onclose=()=>live.pause()
+$('switchLive').onclick=()=>{
+ const newPair=live.getAttribute('src')==='TM99-CarMaker.mp4'
+ const t=live.currentTime,playing=!live.paused
+ live.addEventListener('loadedmetadata',()=>{
+  live.currentTime=t
+  if(playing)live.play().catch(()=>{})
+ },{once:true})
+ live.src=newPair?'TM99-CarMaker-pair.mp4':'TM99-CarMaker.mp4'
+ $('switchLive').textContent=newPair?'仅看新版':'左右对照'
+}
+let cur=0
+const before=$('before'),compare=$('compare')
+function sync(force=false){
+ if(!compare.classList.contains('active')||before.readyState<1)return
+ if(force||(!before.seeking&&Math.abs(before.currentTime-movie.currentTime)>.09)){
+  before.currentTime=Math.min(before.duration-.001,movie.paused?(cur+.01)/10:movie.currentTime)
+ }
+ if(movie.paused)before.pause()
+ else if(before.paused&&!before.ended)before.play().catch(()=>{})
+}
+function pairing(on){
+ compare.setAttribute('aria-pressed',String(on))
+ compare.classList.toggle('active',on)
+ $('films').classList.toggle('split',on)
+ compare.textContent=on?'仅看新版':'同机位对比'
+ if(!on){before.pause();return}
+ if(!before.getAttribute('src')){before.preload='auto';before.src='TM99-Before.mp4';before.load()}
+ before.playbackRate=movie.playbackRate
+ sync(true)
+}
+compare.onclick=()=>pairing(!compare.classList.contains('active'))
+before.onloadedmetadata=()=>{
+ if(Math.abs(before.duration-movie.duration)>.03||before.videoWidth!==960||before.videoHeight!==600){
+  pairing(false);$('error').textContent='旧版视频与本次轨迹时钟不匹配。';return
+ }
+ sync(true)
+}
+before.onerror=()=>{pairing(false);$('error').textContent='对比需要同目录的 TM99-Before.mp4。'}
+$('status').textContent='历史轨迹　·　'+km(d.length)+'　·　'+d.stations.length+' 帧'
+slider.max=end
+function update(){
+ const i=Math.min(end,Math.floor(movie.currentTime*10+.0001))
+ cur=i;slider.value=i
+ const sec=(i/10)%60
+ $('clock').value=km(d.stations[i])+'　'+Math.floor(i/600)+':'+sec.toFixed(1).padStart(4,'0')+'　'+(i+1)
+ $('fly').href='explore.html?frame='+i
+ sync(movie.paused&&Math.floor(before.currentTime*10)!==cur)
+}
+function seek(i){
+ movie.pause();movie.currentTime=(Math.max(0,Math.min(end,i))+.01)/10;update()
+}
+$('play').onclick=()=>movie.paused?movie.play():movie.pause()
+movie.onplay=()=>{$('play').textContent='暂停'}
+movie.onpause=()=>{$('play').textContent='播放';update()}
+movie.onseeked=movie.onloadeddata=update
+movie.onerror=()=>{$('error').textContent='视频未能载入，请保留同目录的 TM99-Mip.mp4。'}
+$('back').onclick=()=>seek(cur-1);$('next').onclick=()=>seek(cur+1)
+$('speed').onchange=()=>before.playbackRate=movie.playbackRate=+$('speed').value
+slider.oninput=()=>seek(+slider.value)
+$('go').onclick=()=>seek(nearest(d.stations,+$('meters').value))
+$('meters').onkeydown=e=>{if(e.key==='Enter')$('go').click()}
+$('jump').add(new Option('重点路段…',''))
+const places=[0,720,863,1080,1392,1700,3408,4128,4940,5550,7776,7923,8975,9400,9926,d.stations[end]]
+for(const m of places)if(m<=d.stations[end])$('jump').add(new Option(km(m),m))
+$('jump').onchange=()=>{if($('jump').value!=='')seek(nearest(d.stations,+$('jump').value))}
+const trip=$('journey'),full=$('full')
+if(d.trip){
+ const t=d.trip,n=t.s.length
+ const frame=()=>Math.min(n-1,Math.floor(full.currentTime*10+.0001))
+ const jump=i=>{full.pause();full.currentTime=(Math.max(0,Math.min(n-1,i))+.01)/10}
+ function telemetry(){
+  const i=frame()
+  $('telemetry').value=km(t.s[i])+'　'+t.kmh[i].toFixed(1)+' km/h　'+(i/10).toFixed(1)+' s'
+  $('tripStatus').textContent='第 '+(i+1)+' / '+n+' 帧'
+  $('tripScene').href='explore.html?drive=car&frame='+i
+ }
+ $('tripScene').onclick=()=>{full.pause();telemetry()}
+ full.ontimeupdate=full.onseeked=telemetry
+ full.onloadedmetadata=()=>{
+  if(full.videoWidth!==960||full.videoHeight!==600||Math.abs(full.duration-n/10)>.03){
+   full.pause();$('tripStatus').textContent='视频与本次闭环时钟不一致。';return
+  }
+  telemetry()
+ }
+ full.onerror=()=>{$('tripStatus').textContent='缺少可播放的 TM99-CarMaker-full.mp4。'}
+ $('tripPoint').add(new Option('重点路段…',''))
+ for(const m of places.slice(0,-1))if(m<=t.s[n-1])$('tripPoint').add(new Option(km(m),m))
+ $('tripPoint').add(new Option('末帧',t.s[n-1]))
+ $('tripPoint').onchange=()=>{const v=$('tripPoint').value;if(v!=='')jump($('tripPoint').selectedIndex===$('tripPoint').length-1?n-1:nearest(t.s,+v))}
+ $('prevTick').onclick=()=>jump(frame()-1)
+ $('nextTick').onclick=()=>jump(frame()+1)
+ $('sameRoad').onclick=()=>jump(nearest(t.s,d.stations[cur]))
+ $('tripNote').textContent='本次车身闭环 · 水平纵向速度 · 仿真时钟 10 Hz · 墙钟触发间隔 P95 '+t.wall.toFixed(1)+' ms · 相机采集 P95 '+t.capture.toFixed(1)+' ms。图像只记录，不参与驾驶。主画面使用另一趟历史轨迹，按里程跳转仅供附近场景核对。'
+ $('race').hidden=false
+ $('race').onclick=()=>{
+  movie.pause();trip.showModal()
+  if(!full.getAttribute('src'))full.src='TM99-CarMaker-full.mp4'
+  full.play().catch(()=>{})
+ }
+ $('closeTrip').onclick=()=>trip.close()
+ trip.onclose=()=>full.pause()
+}
+function run(){if(!movie.paused)update();requestAnimationFrame(run)}
+update();run()
+onkeydown=e=>{if(['SELECT','INPUT'].includes(e.target.tagName)||$('zoom').open||capture.open||trip.open)return
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();seek(cur+(e.key==='ArrowLeft'?-1:1))}
+ if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();$('play').click()}}
+const photos=d.photos,ref=$('ref'),chart=$('chart'),g=chart.getContext('2d')
+const newest=labels.length-1
+$('rank').options[1].value=newest
+if(d.paired)$('rank').add(new Option('本版退步最大',2))
+function plot(i){
+ g.clearRect(0,0,chart.width,chart.height)
+ const scale=1490/d.length
+ g.fillStyle='#91e3c2'
+ photos.forEach(p=>g.fillRect(4+p.s*scale,89,4,-Math.min(85,p.sc[newest][0]*1.7)))
+ g.fillStyle='#fff';g.fillRect(3+photos[i].s*scale,0,2,90)
+}
+function select(i){
+ ref.value=i
+ const p=photos[i];$('photos').replaceChildren()
+ p.img.forEach((src,k)=>{
+  const fig=document.createElement('figure'),im=new Image(),cap=document.createElement('figcaption')
+  im.src='data:image/webp;base64,'+src
+  const q=p.sc[k-1]
+  cap.innerHTML=k?labels[k-1]+'<span>MAE '+q[0].toFixed(2)+'　SSIM '+q[1].toFixed(3)+'</span>':'实拍　'+channels[p.channel]+'<span>'+km(p.s)+' · '+p.id+'</span>'
+  im.alt=cap.textContent;im.onclick=()=>{$('zoom').firstChild.src=im.src;$('zoom').lastChild.textContent=im.alt;$('zoom').showModal()}
+  fig.append(im,cap);$('photos').append(fig)
+ });plot(i)
+}
+function rank(){
+ const k=+$('rank').value;ref.replaceChildren()
+ const metric=p=>k===2?p.sc[1][0]-p.sc[0][0]:p.sc[newest][0]
+ photos.map((_,i)=>i).sort((a,b)=>k<0?photos[a].s-photos[b].s:metric(photos[b])-metric(photos[a]))
+ .forEach(i=>ref.add(new Option(km(photos[i].s)+'　#'+photos[i].index,i)))
+ select(+ref.value)
+}
+$('zoom').onclick=()=>$('zoom').close()
+$('rank').onchange=rank
+ref.onchange=()=>select(+ref.value)
+$('prevPhoto').onclick=()=>select(+ref.options[(ref.selectedIndex+ref.length-1)%ref.length].value)
+$('nextPhoto').onclick=()=>select(+ref.options[(ref.selectedIndex+1)%ref.length].value)
+$('link').onclick=()=>{movie.pause();select(nearest(photos.map(p=>p.s),d.stations[cur]));chart.scrollIntoView({block:'center'})}
+$('seekPhoto').onclick=()=>{seek(nearest(d.stations,photos[+ref.value].s));scrollTo(0,0)}
+chart.onclick=e=>select(nearest(photos.map(p=>p.s),d.length*(e.offsetX/chart.clientWidth)))
+rank()
+const scope=$('scope')
+scope.add(new Option('全程',-1))
+for(let i=0;i<Math.ceil(d.length/1000);i++)if(photos.some(p=>Math.floor(p.s/1000)===i))scope.add(new Option(i+' – '+Math.min(i+1,d.length/1000).toFixed(2)+' km',i))
+function table(){
+ const sub=photos.filter(p=>+scope.value<0||Math.floor(p.s/1000)===+scope.value)
+ $('table').innerHTML=labels.map((label,i)=>{
+  const n=sub.length,a=sub.map(p=>p.sc[i]),avg=j=>a.reduce((v,row)=>v+row[j],0)/n
+  const sorted=a.map(row=>row[0]).sort((a,b)=>a-b),r=.95*(n-1),f=r-Math.floor(r)
+  const cells=[label,n,avg(0).toFixed(2),(sorted[Math.floor(r)]*(1-f)+sorted[Math.ceil(r)]*f).toFixed(2),avg(1).toFixed(3),avg(2).toFixed(2),d.timing[i].toFixed(1)+' ms']
+  return '<tr>'+cells.map(x=>'<td>'+x+'</td>').join('')+'</tr>'
+ }).join('')
+}
+scope.onchange=table;table()
+d.seams.forEach((a,i)=>$('seams').add(new Option(km(a[1])+'　帧 '+(a[0]+1),i)))
+$('seams').onchange=()=>{const p=d.seams[+$('seams').value];$('seamText').textContent='本版同机位差　'+p[2].toFixed(2)}
+$('seams').onchange()
+$('goSeam').onclick=()=>{seek(d.seams[+$('seams').value][0]);scrollTo(0,0)}
+</script></html>

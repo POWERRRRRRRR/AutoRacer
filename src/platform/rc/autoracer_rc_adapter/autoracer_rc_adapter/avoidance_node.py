@@ -1,5 +1,6 @@
 """Optional trajectory adapter. Only the existing controller/gate drives the car."""
 from copy import deepcopy
+from dataclasses import replace
 import json
 import math
 import time
@@ -15,6 +16,7 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 
+from .indoor_contract import ros_stamp_ns, NS
 from .avoidance import Grid, GridTracker, Limits, Planner, Result
 
 
@@ -119,6 +121,8 @@ class AvoidanceNode(Node):
         else:
             self.planner = Planner(self.limits, dynamics)
         self.tracker = GridTracker()
+        self._observer_offset = None
+        self._scan_poses = {}
         self.inputs = {}
         self.pending_grids = {}
         self.error = 'WAITING_INPUT'
@@ -148,9 +152,9 @@ class AvoidanceNode(Node):
 
     def receive(self, key, msg):
         try:
-            stamp = seconds(msg.stamp if key == 'steer' else msg.header.stamp)
+            stamp = ros_stamp_ns(msg.stamp if key == 'steer' else msg.header.stamp)
             value = decode_grid(msg) if key in ('camera', 'lidar', 'fused', 'objects') else msg
-            if stamp > self.get_clock().now().nanoseconds*1e-9 + .02:
+            if stamp > self.get_clock().now().nanoseconds + 20_000_000:
                 raise ValueError('future timestamp')
             previous = self.inputs.get(key)
             if previous is not None and stamp <= previous[0]:
@@ -159,7 +163,7 @@ class AvoidanceNode(Node):
             received = time.monotonic()
             if key in ('fused', 'objects'):
                 pair = self.pending_grids.setdefault(stamp, {})
-                pair[key] = (stamp, received, value)
+                pair.setdefault(key, (stamp, received, value))
                 if 'fused' in pair and 'objects' in pair:
                     self.inputs.update(pair)
                     self.pending_grids = {s: p for s, p in self.pending_grids.items() if s > stamp}
@@ -169,13 +173,41 @@ class AvoidanceNode(Node):
                     del self.pending_grids[old]
             else:
                 self.inputs[key] = (stamp, received, value)
+                if key == 'odom' and self._observer_offset is not None:
+                    # A newer odometry callback may precede the matching
+                    # grid pair. Keep a bounded history only for optical
+                    # origin lookup, never for driving or receipt freshness.
+                    self._scan_poses[stamp] = (received, value)
+                    while len(self._scan_poses) > 8:
+                        del self._scan_poses[next(iter(self._scan_poses))]
         except (ValueError, TypeError, OverflowError):
             self.inputs.pop(key, None)
+            if key == 'odom':
+                self._scan_poses.clear()
             if key in ('fused', 'objects'):
                 self.inputs.pop('fused', None)
                 self.inputs.pop('objects', None)
                 self.pending_grids.clear()
             self.error = 'INVALID_'+key.upper()
+
+    def _scan_origin(self, source_ns):
+        sample = self._scan_poses.get(source_ns)
+        if self._observer_offset is None or sample is None:
+            return None
+        received, msg = sample
+        if (time.monotonic()-received > self.limits.max_age
+                or msg.header.frame_id != 'map' or msg.child_frame_id != 'base_link'):
+            return None
+        pose = msg.pose.pose
+        x, y = pose.position.x, pose.position.y
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return None
+        try:
+            yaw = yaw_of(pose.orientation)
+        except ValueError:
+            return None
+        return np.array([x + self._observer_offset*math.cos(yaw),
+                         y + self._observer_offset*math.sin(yaw)])
 
     def compute(self, now):
         keys = ['odom', 'steer', 'reference'] + (
@@ -185,9 +217,10 @@ class AvoidanceNode(Node):
             if k not in self.inputs:
                 return Result('UNAVAILABLE', 'MISSING_'+k.upper())
             stamp, received, _ = self.inputs[k]
-            if not 0 <= now-stamp <= self.limits.max_age or time.monotonic()-received > self.limits.max_age:
+            if not 0 <= now-stamp <= round(self.limits.max_age * NS) or time.monotonic()-received > self.limits.max_age:
                 return Result('UNAVAILABLE', 'STALE_'+k.upper())
         if self.perception_input == 'indoor_fused':
+            source_ns = self.inputs['fused'][0]
             grid, tracks = self.inputs['fused'][2], self.inputs['objects'][2]
             if (grid.stamp != tracks.stamp or grid.resolution != tracks.resolution
                     or grid.origin != tracks.origin or grid.cells.shape != tracks.cells.shape
@@ -197,28 +230,35 @@ class AvoidanceNode(Node):
             cam = self.inputs['camera'][2]
             grid = fuse_grids(cam, self.inputs['lidar'][2]) if self.require_lidar else cam
             tracks = grid
-        if self.last_grid_stamp is None or grid.stamp > self.last_grid_stamp:
-            self.objects = self.tracker.update(tracks)
-            self.last_grid_stamp = grid.stamp
+            source_ns = min(self.inputs[k][0] for k in keys if k in ('camera', 'lidar'))
         odom = self.inputs['odom'][2]
         reference = self.inputs['reference'][2]
         if odom.header.frame_id != 'map' or odom.child_frame_id != 'base_link' or reference.header.frame_id != 'map':
             return Result('UNAVAILABLE', 'INVALID_FRAME')
         pose = odom.pose.pose
         yaw = yaw_of(pose.orientation)
+        if self.last_grid_stamp is None or source_ns > self.last_grid_stamp:
+            if self.last_grid_stamp is None:
+                self.tracking_epoch_ns = source_ns
+            self.objects = self.tracker.update(
+                replace(tracks, stamp=(source_ns-self.tracking_epoch_ns)/NS), self._scan_origin(source_ns))
+            self.last_grid_stamp = source_ns
         points = [(p.pose.position.x, p.pose.position.y, p.longitudinal_velocity_mps) for p in reference.points]
         if not all(math.isfinite(p.pose.position.z) for p in reference.points):
             return Result('UNAVAILABLE', 'INVALID_HEIGHT')
-        return self.planner.plan(grid, points, (pose.position.x, pose.position.y, yaw),
+        # Subtract epoch timestamps before converting to floating seconds.
+        return self.planner.plan(replace(grid, stamp=0.), points, (pose.position.x, pose.position.y, yaw),
                                  odom.twist.twist.linear.x, self.inputs['steer'][2].steering_tire_angle,
-                                 now, self.objects)
+                                 (now-source_ns)/NS, self.objects)
 
     def tick(self):
-        now = self.get_clock().now().nanoseconds*1e-9
+        now = self.get_clock().now().nanoseconds
         if self.last_now is not None and now < self.last_now:
             self.inputs.clear()
             self.pending_grids.clear()
+            self._scan_poses.clear()
             self.tracker = GridTracker()
+            self.tracker._view_changes = self._observer_offset is not None
             self.last_grid_stamp = None
             self.planner.previous = None
         self.last_now = now
@@ -227,8 +267,8 @@ class AvoidanceNode(Node):
         except (ValueError, TypeError, IndexError, FloatingPointError):
             result = Result('UNAVAILABLE', 'INVALID_INPUT')
         # Do not certify an output whose source expired while solving.
-        end = self.get_clock().now().nanoseconds*1e-9
-        if len(result.xy) and end-min(v[0] for v in self.inputs.values()) > self.limits.max_age:
+        end = self.get_clock().now().nanoseconds
+        if len(result.xy) and (end < now or end-min(v[0] for v in self.inputs.values()) > round(self.limits.max_age * NS)):
             result = Result('UNAVAILABLE', 'EXPIRED_DURING_PLAN')
         msg = Trajectory()
         msg.header.frame_id = 'map'
@@ -265,6 +305,8 @@ def main(args=None):
     node = AvoidanceNode()
     try:
         rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        rclpy.try_shutdown()

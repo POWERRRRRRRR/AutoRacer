@@ -1,4 +1,4 @@
-"""Optional ROS 2 cross-check of the two Pilot CDR readers. No nodes or publishers."""
+"""Installed ROS checks of the Pilot CDR readers and C32 simulation. No publishers."""
 
 from collections import Counter
 import json
@@ -65,6 +65,58 @@ def verify(workspace):
     return results
 
 
+def verify_c32():
+    """Use the installed geometry library on rays alone, independent of any route."""
+    import numpy as np
+    from ament_index_python.packages import get_package_prefix
+    from simulation.indoor.lidar import LOCAL_SHAPE, Perception, near_rays, scan
+
+    library = Path(get_package_prefix("autoracer_rc_adapter")) / "lib/libindoor_geometry.so"
+    origin = np.array([-6., -6.])
+    columns = np.zeros((360, 360), "f")
+    ground = np.ones_like(columns)
+    corridor = np.ones(LOCAL_SHAPE, bool)
+
+    def echo(*objects, k=0):
+        return scan(columns, ground, origin - 3, [0., 0.], 0., k, objects)
+
+    rear = (-2., 0., 0., .3, .4, .5, "box")
+    person = (4.85, 0., 0., .3, .5, 1.75, "person")
+    wall = (2., 0., 0., .3, 2., 2., "box")
+    clear, transform = echo()
+    visible, _ = echo(person, rear)
+    blocked, _ = echo(wall, person)
+    require(np.array_equal(blocked, echo(wall)[0]), "return through wall")
+    require(np.max(visible[:, 2]) > 1.1 and not np.array_equal(visible, echo(rear)[0]),
+            "missing upper rings")
+    require(not np.array_equal(clear, echo(k=1)[0]), "frozen scan at rest")
+    require(np.max(np.linalg.norm(visible, axis=1)) <= 8.001, "sensor range")
+
+    def observations(cloud):
+        _, seen, info = Perception(library).update(cloud, transform, origin, corridor, 1., (0., 0., 0.))
+        require(info["status"] == "OBSERVED", "unverified ground")
+        return seen == 100
+
+    require(not observations(clear).any(), "false obstacle on flat ground")
+    seen = observations(visible)
+    require(seen[113:127, 76:86].any() and seen[113:127, 211:222].any(),
+            "front or rear obstacle missing from measured grid")
+    require(not observations(blocked)[113:127, 211:222].any(), "hidden actor in perception")
+    cells = np.full(LOCAL_SHAPE, -1, "i1")
+    cells[120, 140] = 100
+    near_rays(cells, clear[clear[:, 0] > 0], transform, origin)
+    require(cells[120, 140] == 100 and cells[120, 141] == 0 and cells[120, 110] == -1,
+            "missing rays or observed hits incorrectly cleared")
+    # Regression for a spurious track on the empty Indoor road. A ray grazes
+    # the wall from 0.1 micrometre below the edge at y = 0.
+    columns[180:, 220] = 1.
+    grazing, T = scan(columns, ground, origin - 3, [0., -1e-7], 0., 0)
+    horizontal = grazing[(grazing[:, 0] > 0) & (abs(grazing[:, 1]) < .0001) & (grazing[:, 2] > 0)]
+    require(len(horizontal) > 0 and (horizontal[:, 1] + T[1, 3] >= 0).all(),
+            "grazing return projected into the adjacent free cell")
+    return {"front_and_rear": int(seen.sum()), "clear_rays": len(clear)}
+
+
 def verify_hooke2():
     """Check installed message support, shared objects and launch descriptions only."""
     import importlib.util
@@ -103,3 +155,4 @@ if __name__ == "__main__":
     else:
         workspace = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
         print(json.dumps(verify(workspace), indent=2))
+        print(json.dumps(verify_c32()))

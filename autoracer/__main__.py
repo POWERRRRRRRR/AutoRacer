@@ -101,8 +101,47 @@ def main(argv=None):
     login = commands.add_parser("connect", help="open the private B1 OpenSSH session")
     login.add_argument("target", help="user@host")
     login.add_argument("--port", type=int, default=50065)
-    sim = commands.add_parser("sim", help="operate the isolated TM99 simulator")
+    sim = commands.add_parser("sim", help="CarMaker · 4090 隔离仿真")
     actions = sim.add_subparsers(dest="operation", required=True)
+    pix = actions.add_parser("pix", help="Hooke 路线检查、CarMaker 闭环试验与传感器录包回放")
+    pix.add_argument("--visual-map", type=Path, help="camera 离线视觉资源目录")
+    pix.add_argument("--appearance", type=Path, help="camera 可选的离线高斯和道路纹理目录，需要 CUDA")
+    pix.add_argument("--baseline-m", type=float, help="camera 双目镜头间距，米，省略时只生成单目")
+    pix.add_argument("--station-m", type=float, help="camera 下山轴线里程，米")
+    pix.add_argument("--lateral-m", type=float, help="camera 横移，向左为正，米")
+    pix.add_argument("--yaw-deg", type=float, help="camera 水平转角，向左为正，度")
+    pix.add_argument("--svo", type=Path, help="zed-shadow 本机离线 ZED X 双目录像 .svo2")
+    pix.add_argument("--roles", action="store_true", help="zed-shadow 额外分析批量 IMU、双目里程计与近场平面")
+    pix.add_argument("--reference", type=Path, help="zed-shadow 同次录制的 Episode，或待查的 PIX 记录目录")
+    pix.add_argument("--alignment", type=Path, help="zed-shadow 同次录制与安装标定证明")
+    pix.add_argument("--max-kmh", type=int, help="默认 60 km/h。sensors 支持 10–60，prepare 和 compare 支持 60 或旧版 54")
+    probes = cameras = ()
+    if tuple(argv[:2]) == ("sim", "pix"):
+        from simulation.carmaker.pix import MIP_CAMERAS, SENSOR_PROBES
+        probes = tuple("pace-probe-" + key for key in SENSOR_PROBES)
+        cameras = MIP_CAMERAS
+    pix.add_argument("--mip-camera", choices=cameras,
+                     help="仅 sensors 使用，B1 按当拍位姿渲染 10 Hz 前视旁路，refined 为冻结版，recast 为重建版，layered 为多层重建版，restored 为修复版")
+    pix.add_argument("--case", choices=("race", "raw", "fog", "stop", "nominal",
+                                       "pace", "pace-thu", "pace-thu-line", "pace-thu-speed",
+                                       "pace-raw", "pace-fog", "pace-stop", "pace-brake", "pace-nominal",
+                                       "pace-outage", "pace-ndt", "pace-lidar", "pace-guard", "pace-manual", *probes),
+                     help="仅 sensors 使用的闭环工况")
+    pix.add_argument("mode", choices=("prepare", "bench", "compare", "sweep", "guard", "adaptive", "preview", "steering", "methods", "holdout", "rebuild", "robust", "boundaries", "performance", "localization", "reliability", "sensor-replay", "gnss", "gnss-loop", "sensors", "zed-shadow", "camera"))
+    indoor = actions.add_parser("indoor", help="RC 雷达避障诊断，使用已连接的 B1，不访问车辆")
+    if tuple(argv[:2]) == ("sim", "indoor"):
+        from simulation.indoor.field_course import VARIANTS
+        from simulation.indoor.scenes import MAPS, SCENES
+        indoor.add_argument("--map", choices=(*MAPS, "all"), default="v2_1")
+        indoor.add_argument("--scene", choices=(*SCENES, "random", "all"), default="clear")
+        indoor.add_argument("--seed", type=int, help="室外全程静态布置的随机种子，默认 20261218")
+        indoor.add_argument("--window", choices=("stock", "3", "5", "7"), default="stock",
+                            help="仅在临时控制器中试验 MPC 曲率平滑点数")
+        indoor.add_argument("--distance", choices=(5, 10, 20, 30, 35), type=int)
+        indoor.add_argument("--variant", choices=("original", "local", "restart", "tracking", *VARIANTS),
+                            default="local",
+                            help="原前视、局部前视、绕行起步、短轨迹跟踪、室外历史配置全程、室外起步修正、"
+                                 "室外视距限速试验、Wangu 单侧 1 米参考宽度假设试验、仿真停车保持试验")
     actions.add_parser("status")
     actions.add_parser("report", help="离线读取当前部署的天门山诊断结果")
     actions.add_parser("stage", help="为 B1 诊断准备独立仿真目录").add_argument("--expect", required=True)
@@ -226,7 +265,23 @@ def main(argv=None):
             from .simulation import Manager
 
             item = {}
-            if args.operation == "report":
+            if args.operation == "pix":
+                from simulation.carmaker.pix import experiment
+                # The main launcher uses -S. Limit optional numerical packages to system installs.
+                sys.path.append("/usr/lib/python3/dist-packages")
+                options = ("svo", "reference", "alignment", "mip_camera", "visual_map", "station_m", "lateral_m", "yaw_deg", "baseline_m", "appearance")
+                camera = {k: getattr(args, k) for k in options if getattr(args, k) is not None}
+                if args.roles:
+                    camera["roles"] = True
+                out = experiment(args.mode, sensor_case=args.case, max_kmh=args.max_kmh, **camera)
+                ok = out.get("passed",args.mode=="prepare")
+            elif args.operation == "indoor":
+                from simulation.indoor.replay import export
+                from simulation.indoor.run import diagnose
+                out = diagnose(args.map, args.scene, args.window, args.distance, args.variant, args.seed)
+                out.update(export(out))
+                ok = out["passed"]
+            elif args.operation == "report":
                 from .operations import ROOT, coverage
                 out = coverage(ROOT / "dist/tm99")
             elif args.operation == "stage":
@@ -239,7 +294,7 @@ def main(argv=None):
                     out = execute(out)
             elif args.operation in ("stop", "fetch"):
                 item = dict(ticket=args.ticket)
-            if args.operation not in ("plan", "start", "stage", "report"):
+            if args.operation not in ("plan", "start", "stage", "report", "indoor", "pix"):
                 out = Manager().handle(args.operation, item)
         elif args.command == "matrix":
             from .pipeline import matrix

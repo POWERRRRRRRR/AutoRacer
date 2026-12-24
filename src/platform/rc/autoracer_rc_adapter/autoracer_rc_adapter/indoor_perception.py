@@ -4,6 +4,8 @@ import math
 import numpy as np
 import cv2
 
+from .indoor_contract import MAX_AGE_NS, NS, native_algorithms
+
 @dataclass(frozen=True)
 class GeometryConfig:
     resolution: float = .05
@@ -19,34 +21,38 @@ class GeometryConfig:
 
 
 def fit_floor(points, confidence=None, *, intercept=(-.60, -.12), min_points=180):
-    """Batched RANSAC, current frame only, retaining full image downstream."""
-    x=np.asarray(points)
-    if x.ndim==3:
-        h=x.shape[0];v=x[int(.42*h):int(.82*h):5,::5].reshape(-1,3)
-        cc=confidence[int(.42*h):int(.82*h):5,::5].reshape(-1)
-        good=(cc<55)&(v[:,0]>.55)&(v[:,0]<3.5)&(v[:,2]>-.85)&(v[:,2]<.3)
+    """PCL normal-constrained RANSAC. Subsample only the fit, never the output image."""
+    x = np.asarray(points)
+    if x.ndim == 3:
+        h = x.shape[0]
+        roi = np.s_[int(.42*h):int(.82*h):5, ::5]
+        v = x[roi].reshape(-1, 3)
+        cc = np.asarray(confidence)[roi].reshape(-1)
+        good = ((cc >= 0) & (cc < 55) & (v[:, 0] > .55) & (v[:, 0] < 3.5)
+                & (v[:, 2] > -.85) & (v[:, 2] < .3))
     else:
-        v=x;good=(v[:,0]>.4)&(v[:,0]<4.)&(abs(v[:,1])<2.)&(v[:,2]>intercept[0]-.2)&(v[:,2]<-.1)
-    v=v[good&np.isfinite(v).all(1)]
-    if len(v)<min_points:return None,0.
-    rng=np.random.default_rng(238)
-    if len(v)>2500:v=v[rng.choice(len(v),2500,False)]
-    a=np.column_stack((v[:,:2],np.ones(len(v))))
-    ids=np.array([rng.choice(len(v),3,False) for _ in range(120)])
-    valid=abs(np.linalg.det(a[ids]))>1e-8;ids=ids[valid]
-    if not len(ids):return None,0.
-    # Explicit final dimension works with both NumPy 1 and 2.
-    planes=np.linalg.solve(a[ids],v[ids,2,None])[...,0]
-    planes=planes[(np.linalg.norm(planes[:,:2],axis=1)<=.55)&(planes[:,2]>intercept[0])&(planes[:,2]<intercept[1])]
-    if not len(planes):return None,0.
-    dist=abs(a@planes.T-v[:,2,None])/np.sqrt(1+(planes[:,:2]**2).sum(1))
-    counts=(dist<.025).sum(0);j=int(counts.argmax())
-    if counts[j]<max(150,len(v)*.2):return None,0.
-    p=planes[j]
-    for _ in range(3):
-        hit=abs(a@p-v[:,2])/np.sqrt(1+sum(p[:2]**2))<.03
-        p=np.linalg.lstsq(a[hit],v[hit,2],rcond=None)[0]
-    return p,float(hit.mean())
+        v = x
+        good = ((v[:, 0] > .4) & (v[:, 0] < 4.) & (abs(v[:, 1]) < 2.)
+                & (v[:, 2] > intercept[0]-.2) & (v[:, 2] < -.1))
+    v = v[good & np.isfinite(v).all(1)]
+    if len(v) < min_points:
+        return None, 0.
+    if len(v) > 2500:
+        v = v[np.random.default_rng(238).choice(len(v), 2500, False)]
+    v = np.ascontiguousarray(v, dtype=np.float32)
+    plane = np.empty(3)
+    if (native_algorithms().indoor_floor(v, len(v), plane)
+            or not intercept[0] < plane[2] < intercept[1]
+            or np.linalg.norm(plane[:2]) > .55):
+        return None, 0.
+    residual = np.abs(v[:, 2] - v[:, :2] @ plane[:2] - plane[2])
+    hit = residual < .03 * math.sqrt(1 + plane[:2] @ plane[:2])
+    if hit.sum() < max(150, .2*len(v)):
+        return None, 0.
+    # A line (e.g. one scan ring) is not a supported ground plane.
+    if np.linalg.eigvalsh(np.cov(v[hit, :2].T))[0] < .05**2:
+        return None, 0.
+    return plane, float(hit.mean())
 
 
 def camera_geometry(x, confidence, bgr, plane, intrinsics):
@@ -136,10 +142,40 @@ def camera_grid(x, confidence, bgr, intrinsics, T_map_camera, origin, shape, cfg
     return dict(cells=cells,status='OBSERVED',plane=p,quality=quality,mask=mask,uv=uv,contacts=contacts,contact_score=score)
 
 
+def _lidar_returns(points):
+    """Keep the original float64 box comparisons even for float32 clouds."""
+    cloud = np.asarray(points)
+    x, y, z = cloud.astype(np.float64, copy=False).T
+    valid = np.isfinite(x) & np.isfinite(y) & np.isfinite(z)
+    body = ((x >= -.410) & (x <= .470) & (abs(y) <= .300)
+            & (z >= -.4615) & (z <= .0535))
+    valid &= ~body
+    return cloud if valid.all() else cloud[valid]
+
+
+def _lidar_floor(points):
+    plane, quality = fit_floor(points, intercept=(-.8, -.15))
+    if plane is not None and quality >= .75:
+        return plane, quality
+    # At close walls many rings have the same horizontal location. Give
+    # each 5 cm column one vote (lowest return), then apply the same PCL,
+    # inlier, tilt and support tests. Never thin the obstacle projection.
+    roi = points[(points[:, 0] > .4) & (points[:, 0] < 4.) &
+                 (abs(points[:, 1]) < 2.) & (points[:, 2] > -1.) & (points[:, 2] < -.1)]
+    if len(roi) < 180:
+        return plane, quality
+    x, y = np.floor(roi[:, :2]*20).astype(int).T
+    key = x*80 + y
+    order = np.lexsort((roi[:, 2], key))
+    keep = order[np.r_[True, np.diff(key[order]) != 0]]
+    balanced, support = fit_floor(roi[keep], intercept=(-.8, -.15))
+    if balanced is not None and support > quality:
+        return balanced, support
+    return plane, quality
+
+
 def lidar_grid(points,T_map_lidar,origin,shape,cfg=GeometryConfig()):
-    points=np.asarray(points);valid=np.isfinite(points).all(1)
-    body=((points>=[-.410,-.300,-.4615])&(points<=[.470,.300,.0535])).all(1)
-    v=points[valid&~body];p,quality=fit_floor(v,intercept=(-.8,-.15));cells=np.full(shape,-1,np.int8)
+    v=_lidar_returns(points);p,quality=_lidar_floor(v);cells=np.full(shape,-1,np.int8)
     if p is None or quality<.35:return dict(cells=cells,status='NO_FLOOR',plane=None,quality=quality)
     height=(v[:,2]-v[:,:2]@p[:2]-p[2])/math.sqrt(1+sum(p[:2]**2))
     near=np.linalg.norm(v[:,:2],axis=1)<cfg.max_range
@@ -196,16 +232,14 @@ def lidar_visibility(points,T_map_lidar,origin,shape,cfg=GeometryConfig(), *, pr
     evidence that unseen holes or overhangs have been ruled out.
     """
     if projector is not None and projector.lidar_call is not None:
-        v=np.asarray(points);body=((v>=[-.410,-.300,-.4615])&(v<=[.470,.300,.0535])).all(1)
-        v=v[np.isfinite(v).all(1)&~body];p,quality=fit_floor(v,intercept=(-.8,-.15))
+        v=_lidar_returns(points);p,quality=_lidar_floor(v)
         if p is None or quality<.35:return dict(cells=np.full(shape,-1,np.int8),status='NO_FLOOR',plane=None,quality=quality)
         cells,far,near=projector.project_lidar(v,p,T_map_lidar,origin,shape,cfg)
         out=dict(cells=cells,status='OBSERVED',plane=p,quality=quality);bins=720
     else:
         out=lidar_grid(points,T_map_lidar,origin,shape,cfg)
         if out['plane'] is None:return out
-        v=points[np.isfinite(points).all(1)]
-        body=((v>=[-.410,-.300,-.4615])&(v<=[.470,.300,.0535])).all(1);v=v[~body]
+        v=_lidar_returns(points)
         p=out['plane'];height=(v[:,2]-v[:,:2]@p[:2]-p[2])/math.sqrt(1+sum(p[:2]**2))
         world=transform(v,T_map_lidar);relative=world[:,:2]-T_map_lidar[:2,3]
         distance=np.linalg.norm(relative,axis=1);bins=720
@@ -227,7 +261,9 @@ def lidar_visibility(points,T_map_lidar,origin,shape,cfg=GeometryConfig(), *, pr
     bracket=(original==0)&(left>0)&(right>0)
     far[bracket]=np.minimum(left[bracket],right[bracket])
     reach=np.minimum(far,np.maximum(0.,near-.10))
-    yy,xx=np.indices(shape);dx=origin[0]+(xx+.5)*cfg.resolution-T_map_lidar[0,3];dy=origin[1]+(yy+.5)*cfg.resolution-T_map_lidar[1,3]
+    yy,xx=np.indices(shape,sparse=True)
+    dx=origin[0]+(xx+.5)*cfg.resolution-T_map_lidar[0,3]
+    dy=origin[1]+(yy+.5)*cfg.resolution-T_map_lidar[1,3]
     ss=np.floor((np.arctan2(dy,dx)+np.pi)*bins/(2*np.pi)).astype(int)%bins;rr=np.hypot(dx,dy)
     observed=(rr<reach[ss])&(rr>.20)
     out['cells'][observed&(out['cells']!=100)]=0
@@ -240,8 +276,11 @@ def fuse_local(camera,lidar,corridor,static_occupied,stamp,*,camera_stamp,lidar_
     Both floor observations can establish local support INSIDE the mapped
     corridor. Either sensor vetoes occupancy. No history is treated as fresh.
     """
-    if not np.isfinite([stamp,camera_stamp,lidar_stamp]).all() or abs(camera_stamp-lidar_stamp)>max_skew or max(stamp-camera_stamp,stamp-lidar_stamp)>.20 or min(stamp-camera_stamp,stamp-lidar_stamp)<0:
-        return np.full(corridor.shape,-1,np.int8)
+    if (not np.isfinite([stamp, camera_stamp, lidar_stamp]).all()
+            or round(abs(camera_stamp-lidar_stamp)*NS) > round(max_skew*NS)
+            or round((stamp-min(camera_stamp, lidar_stamp))*NS) > MAX_AGE_NS
+            or stamp < max(camera_stamp, lidar_stamp)):
+        return np.full(corridor.shape, -1, np.int8)
     cells=np.full(corridor.shape,-1,np.int8)
     free=((camera==0)|(lidar==0))&corridor
     cells[free]=0
@@ -261,6 +300,7 @@ class CausalLocalMap:
         self.origin=np.asarray(origin);self.resolution=resolution
         self.last_free=np.full(shape,-np.inf);self.last_occupied=np.full(shape,-np.inf)
         self.stamp=None
+        self.observations = np.full(shape, -1, np.int8)
         yy,xx=np.indices(shape)
         self.xy=np.stack((xx+.5,yy+.5),axis=-1)*resolution+self.origin
 
@@ -268,7 +308,7 @@ class CausalLocalMap:
         """Translate the raster by whole cells, preserving observation timestamps."""
         origin=np.asarray(origin,dtype=float)
         delta=(origin-self.origin)/self.resolution
-        if not np.isfinite(delta).all() or not np.allclose(delta,np.rint(delta),atol=1e-6):
+        if not np.isfinite(delta).all() or not np.allclose(delta,np.rint(delta),atol=1e-6,rtol=0):
             raise ValueError('local raster must move by integer cells')
         shift=np.rint(delta).astype(int)
         if not np.any(shift):return
@@ -282,19 +322,37 @@ class CausalLocalMap:
         self.xy+=origin-self.origin
         self.origin=origin.copy()
 
-    def update(self,camera,lidar,corridor,static,stamp,pose,*,camera_stamp,lidar_stamp):
-        if self.stamp is not None and stamp<=self.stamp:raise ValueError('non-monotonic local map')
-        current=fuse_local(camera,lidar,corridor,static,stamp,camera_stamp=camera_stamp,lidar_stamp=lidar_stamp)
-        self.stamp=stamp
-        if not np.any(current==0):return np.full(current.shape,-1,np.int8)
-        self.last_free[current==0]=stamp;self.last_occupied[current==100]=stamp
-        d=self.xy-np.asarray(pose[:2]);c,s=math.cos(pose[2]),math.sin(pose[2]);bx=d[:,:,0]*c+d[:,:,1]*s;by=-d[:,:,0]*s+d[:,:,1]*c
-        ego=(bx>=-.13)&(bx<=.75)&(abs(by)<=.30)&corridor&~static&(current!=100)
-        self.last_free[ego]=stamp
-        cells=np.full(current.shape,-1,np.int8)
-        cells[(stamp-self.last_free<=.5)&corridor]=0
-        occupied=(stamp-self.last_occupied<=.4)&(self.last_occupied>=self.last_free)
-        cells[occupied|static]=100
+    def update(self, camera, lidar, corridor, static, stamp, pose, *, camera_stamp, lidar_stamp):
+        if not np.isfinite(stamp) or (self.stamp is not None and stamp <= self.stamp):
+            raise ValueError('non-monotonic local map')
+        if any(a.shape != self.last_free.shape for a in (camera, lidar, corridor, static)):
+            raise ValueError('inconsistent raster dimensions')
+        current = fuse_local(camera, lidar, corridor, static, stamp,
+                             camera_stamp=camera_stamp, lidar_stamp=lidar_stamp)
+        self.observations = current.copy()
+        self.observations[static] = -1
+        if not np.any(current == 0):
+            self.observations.fill(-1)
+            return self.observations.copy()
+        self.stamp = stamp
+
+        # A retained cell cannot acquire the newer frame's time merely because
+        # the other sensor reported somewhere else. A hit vetoes free in this pair.
+        for layer, source_time in ((lidar, lidar_stamp), (camera, camera_stamp)):
+            free = (layer == 0) & (current == 0)
+            occupied = (layer == 100) & ~static
+            np.maximum(self.last_free, source_time, out=self.last_free, where=free)
+            np.maximum(self.last_occupied, source_time, out=self.last_occupied, where=occupied)
+        # Never resurrect pre-obstacle free space after the obstacle expires.
+        self.last_free[current == 100] = -np.inf
+        occupied = ((stamp-self.last_occupied <= .4) & (self.last_occupied >= self.last_free))
+        dx, dy = self.xy[0, :, 0]-pose[0], self.xy[:, 0, 1:]-pose[1]
+        c, s = math.cos(pose[2]), math.sin(pose[2])
+        bx, by = dx*c + dy*s, -dx*s + dy*c
+        ego = (bx >= -.13) & (bx <= .75) & (abs(by) <= .30) & corridor & ~static
+        cells = np.full(current.shape, -1, np.int8)
+        cells[((stamp-self.last_free <= .5) & corridor) | ego] = 0
+        cells[occupied | static | (current == 100)] = 100
         return cells
 
 

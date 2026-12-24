@@ -1,0 +1,832 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>天门山 · 连续三维场景</title>
+<style>
+body{background:#121a1a;color:#f1f3e9;margin:auto;max-width:1440px;font:15px/1.5 system-ui,sans-serif;padding:0 3vw}
+header,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:1.6vh 0}h2{margin:0 auto 0 0;font-size:21px;font-weight:550}
+canvas{width:min(94vw,118vh,100%);display:block;margin:auto;aspect-ratio:1.6;border-radius:6px;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+button,select{background:#223432;color:white;border:1px solid #3c5453;padding:7px 14px;border-radius:5px;font:inherit;cursor:pointer}span{color:#96d7b9;margin-left:auto}
+small{color:#adbfbb;font-size:14px}#state{font-size:14px}
+nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+#frame{min-width:125px;flex:1;accent-color:#8fd6bc}#station{font-variant-numeric:tabular-nums}
+#play{background:#8fd6bc;color:#111e23;border-color:#8fd6bc}button:hover{border-color:#8fd6bc}
+</style>
+<header><h2>天门山　/　连续三维场景 · Mip-Splatting</h2>
+<select id="resolution" aria-label="渲染分辨率"><option value="1">960 × 600</option><option value="2">1920 × 1200</option></select>
+<select id="site" aria-label="跳转路段"></select><button id="reset">回到原机位</button></header>
+<nav><button id="play">沿线行驶</button><button id="prev">上一帧</button>
+<input aria-label="里程" type="range" min="0" value="0" id="frame">
+<button id="next">下一帧</button><span id="station"></span></nav>
+<canvas width="960" height="600" id="screen"></canvas>
+<footer><small>拖动转向　 W S 前后　 A D 横移　 Q E 升降　 滚轮靠近或后退</small><span id="state">正在读取三维场景…</span></footer>
+<small id="originTrack">历史车身轨迹。</small>
+<small>可从沿线任一机位出发，在距参考轨迹 17 米内跨段移动。天空与远景全线共享，叠加局部学习的背景外观。未测得深度的远景仅为近似。路外、树冠及过曝区域可能失真。播放速度取决于本机渲染性能。</small>
+<script>
+'use strict';
+const car=new URLSearchParams(location.search).get('drive')==='car'
+const sites=/*META*/, route=car ? /*CAR_ROUTE*/ : /*ROUTE*/, world=/*WORLD*/, $=s=>document.getElementById(s),canvas=$('screen'),
+ chart=!!world.relief?.some(p=>p.kind===3),
+ layered=!!world.relief?.some(p=>p.kind===5),
+ g=canvas.getContext('webgl2',{alpha:chart,premultipliedAlpha:false,antialias:false,preserveDrawingBuffer:true})
+let failed=false,ready=false,playing=false
+function fail(e){failed=true;ready=false;playing=false;$('state').textContent=String(e);document.title='ERROR';console.error(e)}
+if(!g){fail('请使用支持 WebGL 2 的浏览器');throw Error('WebGL 2')}
+if(car){
+ if(!route){fail('未包含闭环相机记录。');throw Error('missing CarMaker poses')}
+ $('originTrack').textContent='CarMaker 闭环实录机位 · 里程按本次仿真道路计算。'
+ for(const s of sites){
+  let best=Infinity
+  for(let i=0;i<route.length;i++){
+   const d=Math.abs(route[i][1]-s.center)
+   if(d<best){best=d;s.middle=i}
+  }
+ }
+}
+const splatVS=`#version 300 es
+precision highp float;
+precision highp usampler2D;
+uniform usampler2D splats;
+uniform float variance;
+uniform vec2 pixelScale;
+uniform vec4 ranges[6];
+uniform uvec2 limits[48];
+uniform int numSources;
+uniform vec4 radiance;
+uniform vec4 supportFilter;
+uniform vec3 viewGuard;
+uniform bool obstruction;
+uniform vec2 axis;
+uniform float coefficients[48];
+uniform vec4 lens;
+out float coverage;
+uniform mat3 R;
+uniform vec3 eye;
+layout(location=0) in uint idx;
+#ifdef FIT_VISIBILITY
+flat out uint elementId;
+#endif
+out vec2 d;
+out vec4 color;
+vec4 bytes(uint i){return vec4(uvec4(i,i>>8u,i>>16u,i>>24u)&255u);}
+vec4 project(vec3 p,vec2 delta){
+ vec2 uv=p.xy*vec2(lens.x,-lens.y)/p.z+vec2(lens.z,300.-lens.w)+delta;
+ return vec4((uv/vec2(240.,150.)-1.)*p.z,1.00015*p.z-.2,p.z);
+}
+void main(){
+ uint number=idx&0x0fffffffu, stride=uint(textureSize(splats,0).x)/2u;
+#ifdef FIT_VISIBILITY
+ elementId=number+1u;
+#endif
+ ivec2 t=ivec2(int(number%stride)*2,int(number/stride));
+ uvec4 a=texelFetch(splats,t,0);
+ uvec4 b=texelFetch(splats,t+ivec2(1,0),0);
+ vec3 xyz=uintBitsToFloat(a.xyz)-eye;
+ vec3 p=R*xyz;
+ vec4 span=ranges[int(idx>>28u)];
+ float distanceToEye=length(xyz);
+ coverage=(span.y>0.?smoothstep(span.x,span.y,distanceToEye):1.)*(1.-smoothstep(span.z,span.w,distanceToEye));
+ uint level=idx>>28u;
+ if(level==0u||level>=4u){
+  float support=0.;
+  for(int i=0;i<numSources;i++)
+   if(number>=limits[i].x&&number<limits[i].y)support=coefficients[i];
+  coverage*=support;
+ }
+ if(level==4u)coverage*=radiance.x;
+ if(level==5u)coverage*=radiance.y;
+ if(level==1u||level==2u)coverage*=radiance.z;
+ if(level==3u)coverage*=supportFilter.z;
+ if(coverage<.002||p.z<.22||abs(p.x)>p.z*1.45||abs(p.y)>p.z*1.07){gl_Position=vec4(2.,2.,2.,1.);return;}
+ vec4 q=normalize(bytes(b.x)-128.);
+ float w=q.x,x=q.y,y=q.z,z=q.w;
+ mat3 T=mat3(1.-2.*(y*y+z*z),2.*(x*y+w*z),2.*(x*z-w*y),
+      2.*(x*y-w*z),1.-2.*(x*x+z*z),2.*(y*z+w*x),
+      2.*(x*z+w*y),2.*(y*z-w*x),1.-2.*(x*x+y*y));
+ vec4 scale=bytes(a.w);
+ vec3 s=exp2(scale.xyz/16.-10.);
+ mat3 J=R*T;
+ vec3 A=vec3(1.,0.,-p.x/p.z)*J*s*(lens.x/p.z);
+ vec3 B=vec3(0.,-1.,p.y/p.z)*J*s*(lens.y/p.z);
+ // Match Mip-Splatting's projected box filter at the actual output
+ // resolution. Correct peak opacity to conserve the integrated footprint.
+ A*=pixelScale.x;B*=pixelScale.y;
+ float xx=dot(A,A),xy=dot(A,B),yy=dot(B,B);
+ float det=max(0.,xx*yy-xy*xy);
+ vec3 dir=normalize(xyz);
+ vec2 ray2=vec2(dir.x*dir.x-dir.y*dir.y,2.*dir.x*dir.y)/max(.00001,dot(dir.xy,dir.xy));
+ float observed=1.-smoothstep(-.10,.76,dot(ray2,axis));
+ // Registration uncertainty is angular. Propagate it through the current
+ // camera rather than filtering the final image or reusing a past frame.
+ float missing=(1.-observed)*(1.-observed);
+ float nearSurface=1.-smoothstep(24.,44.,distanceToEye);
+ float angular=lens.x*pixelScale.x/620.;
+ float v=variance;
+ if(level==3u&&viewGuard.x>0.){
+  // Dense range samples lie on the tangent plane normal to the
+  // acquisition ray. Quantised inverse depth can split one surface
+  // into several displaced patches when viewed far off that ray.
+  float incidence=abs(dot(dir,T[2]));
+  float trust=smoothstep(cos(radians(viewGuard.x)),cos(radians(.25*viewGuard.x)),incidence);
+  float confidence=smoothstep(.65,.84,scale.w/255.);
+  coverage*=mix(1.,trust,confidence);
+ }
+ if(level==0u||level==4u){
+  float prior=angular*angular*nearSurface*(supportFilter.x+missing*supportFilter.y);
+  // Avoid integrating the same uncertain projected support twice.
+  // Cap the added pixel variance on already-resolved tangent planes.
+  if(viewGuard.y>0.){
+   float resolved=smoothstep(.3,1.1,sqrt(det/max(.001,xx+yy)));
+   float bound=viewGuard.y*mix(1.,.35,resolved);
+   prior=mix(prior,min(prior,bound),mix(viewGuard.z,1.,missing));
+  }
+  v+=prior;
+ }
+ float detFiltered=det+v*(xx+yy+v);
+ float mass=det<=.000001?0.:sqrt(det/(detFiltered+.000001)+.000001);
+ float h=sqrt(xx+v),k=xy/h,l=sqrt(max(.000001,detFiltered/(xx+v)));
+ d=vec2((gl_VertexID&1)*2-1,(gl_VertexID&2)-1)*3.;
+ gl_Position=project(p,vec2(h*d.x,k*d.x+l*d.y)/pixelScale);
+ // The fitted ground is a radiance layer on the existing mesh. Compensate
+ // the tangent footprint at grazing incidence, without writing depth.
+ if(level==4u)gl_Position.z-=.2*(.09+.055*p.z)/max(.1,p.z*.945-.09);
+ vec4 a0=bytes(b.y),a1=bytes(b.z),a2=bytes(b.w);
+ mat3 coeff=mat3(a0.w,a1.xyz,a1.w,a2.xy,a2.zw);
+ vec3 c=a0.xyz/255.+(dir*coeff-128.*dot(dir,vec3(1.)))/700.;
+ if(level==0u){
+  // A long free-space lobe seen end-on from an unsurveyed direction is a
+  // poor substitute for a measured leaf or branch. Attenuate only that
+  // extrapolation. A frontal, well-supported surface remains opaque.
+  float tangent=max(s.x,s.y);
+  float grazing=1.-smoothstep(.05,.35,abs(dot(T[2],dir)));
+  float broad=smoothstep(.004,.028,tangent/distanceToEye);
+  float uncertain=supportFilter.w*missing;
+  c=mix(c,a0.xyz/255.,uncertain*.8);
+  coverage*=1.-uncertain*grazing*broad*.65;
+ }
+ // Ground lobes are learned from oblique side cameras. At grazing views,
+ // retain the directly observed paint and road texture, avoiding glints.
+ // The two pairs of real cameras look diagonally across the road.
+ // Attenuate unsupported view-dependent material along the survey tangent.
+ if(level==4u){
+  float incidence=abs(dot(T[2],dir));
+  coverage*=smoothstep(.22,.5,incidence)*(1.-smoothstep(4.,10.,distanceToEye));
+  coverage*=observed*observed;
+ }
+ // Fitted backdrops in underexposed tunnels have unobserved black lobes.
+ // Let the common sky radiance show through unreliable distant directions.
+ if(level==5u){
+  float high=max(max(c.r,c.g),c.b),low=min(min(c.r,c.g),c.b);
+  float supported=smoothstep(.045,.21,dot(c,vec3(.3,.59,.11)))*(1.-smoothstep(.17,.42,high-low));
+  coverage*=mix(1.,supported,smoothstep(38.,130.,distanceToEye));
+  coverage*=1.-.52*smoothstep(760.,890.,distanceToEye);
+  coverage*=mix(1.,.34+.66*observed,smoothstep(450.,750.,distanceToEye));
+ }
+ if(obstruction){
+  // Keep measured foreground occluders. A small depth allowance lets a
+  // reconstructed surface touch its own splats without speckled z fighting.
+  if(level>=3u)coverage=0.;
+  gl_Position.z=(1.00015-.2/(1.09*p.z+.19))*p.z;
+ }
+ color=vec4(clamp(c,0.,1.),scale.w*mix(1.,mass,radiance.w)/255.);
+}`
+function program(v,f){
+ const p=g.createProgram()
+ for(const [kind,src]of [[g.VERTEX_SHADER,v],[g.FRAGMENT_SHADER,f]]){
+  const sh=g.createShader(kind);g.shaderSource(sh,src);g.compileShader(sh)
+  if(!g.getShaderParameter(sh,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(sh))
+  g.attachShader(p,sh)
+ }
+ g.linkProgram(p);if(!g.getProgramParameter(p,g.LINK_STATUS))throw Error(g.getProgramInfoLog(p))
+ return p
+}
+const splatFS=`#version 300 es
+precision highp float;
+uniform bool obstruction;
+uniform bool chart;
+#ifdef FIT_VISIBILITY
+flat in uint elementId;
+uniform uint trial;
+// Alpha-compositing weights are probabilities for one stochastic visibility draw.
+float sampleAlpha(uint i){
+ i^=i>>16u;i*=0x7feb352du;i^=i>>15u;i*=0x846ca68bu;i^=i>>16u;
+ return float(i>>8u)/16777216.;
+}
+#endif
+in float coverage;
+in vec4 color;
+in vec2 d;
+out vec4 pixel;
+void main(){
+ float a=exp(-.5*dot(d,d))*color.a;
+ if(a<.004) discard;
+ pixel=vec4(color.rgb,1.-pow(max(.0001,1.-a),coverage));
+ if(obstruction&&!chart&&pixel.a<.08)discard;
+#ifdef FIT_VISIBILITY
+ if(trial!=0u){
+  uint seed=elementId*19349663u+uint(gl_FragCoord.x)*73856093u+uint(gl_FragCoord.y)*83492791u;
+  if(sampleAlpha(seed+trial*2246822519u)>=pixel.a)discard;
+  pixel=vec4(uvec4(elementId,elementId>>8u,elementId>>16u,elementId>>24u)&255u)/255.;
+ }
+#endif
+}`
+const roadVS=`#version 300 es
+uniform mat3 R;
+uniform vec3 eye;
+uniform vec4 lens;
+layout(location=0) in vec3 pos;
+layout(location=1) in vec2 uv;
+out vec2 u;
+out vec3 point;
+out float rowIndex;
+void main(){
+ vec3 p=R*(pos-eye);
+ vec2 xy=p.xy*vec2(lens.x,-lens.y)+vec2(lens.z-240.,150.-lens.w)*p.z;
+ gl_Position=vec4(xy/vec2(240.,150.),1.00015*p.z-.2,p.z);
+ u=uv;point=pos;rowIndex=float(gl_VertexID/2);
+}`
+const roadFS=`#version 300 es
+precision highp float;
+#ifdef FIT_VISIBILITY
+uniform uint trial;
+#endif
+uniform sampler2D asphalt;
+precision highp sampler3D;
+uniform sampler3D light;
+uniform float page;
+in float rowIndex;
+uniform vec3 camera;
+in vec2 u;
+in vec3 point;
+out vec4 pixel;
+void main(){
+ if(distance(point,camera)>340.) discard;
+ vec3 uv=vec3(u.x,(rowIndex+1.5)/195.,(page+.5)/float(textureSize(light,0).z));
+ vec4 coeff=(texture(light,uv)*255.-128.)/480.;
+ float correction=coeff.x+dot(normalize(point-camera),coeff.yzw);
+ pixel=vec4(clamp(texture(asphalt,u).rgb+correction,0.,1.),1.);
+#ifdef FIT_VISIBILITY
+ if(trial!=0u){
+  ivec2 size=textureSize(asphalt,0);
+  ivec2 st=clamp(ivec2(u*vec2(size)),ivec2(0),size-1);
+  uint key=0x80000000u|(uint(page)<<22u)|uint(st.y*size.x+st.x);
+  pixel=vec4(uvec4(key,key>>8u,key>>16u,key>>24u)&255u)/255.;
+ }
+#endif
+}`
+const skyVS=`#version 300 es
+precision highp float;
+uniform mat3 R;
+uniform vec4 lens;
+out vec3 ray;
+void main(){
+ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+ vec2 xy=(vec2(p.x,1.-p.y)*vec2(480.,300.)-lens.zw)/lens.xy;
+ ray=vec3(xy,1.)*R;
+ gl_Position=vec4(p*2.-1.,1.,1.);
+}`
+const skyFS=`#version 300 es
+precision highp float;
+#ifdef FIT_VISIBILITY
+uniform uint trial;
+#endif
+in vec3 ray;
+uniform sampler2D skyTex;
+precision highp sampler3D;
+uniform sampler3D residual;
+uniform float probeId[8],probeWeight[8];
+out vec4 pixel;
+void main(){
+ vec3 d=normalize(ray);
+ vec3 c=texture(skyTex,vec2(atan(d.y,d.x)*.159154943+.5,max(0.,d.z))).rgb;
+ vec4 sum=vec4(0.);
+ vec2 uv=vec2(atan(d.y,d.x)*.159154943+.5,clamp((d.z+.56)/1.4,0.,1.));
+ for(int i=0;i<8;i++){
+  float layer=(probeId[i]+.5)/float(textureSize(residual,0).z);
+  sum+=probeWeight[i]*texture(residual,vec3(uv,layer));
+ }
+ pixel=vec4(sum.rgb+(1.-sum.a)*c,1.);
+#ifdef FIT_VISIBILITY
+ if(trial!=0u)pixel=vec4(0.);
+#endif
+}`
+const reliefVS=`#version 300 es
+precision highp int;
+uniform mat3 R;
+uniform vec4 lens;
+uniform vec3 eye;
+uniform vec3 anchor;
+uniform int kind;
+uniform bool cover;
+uniform bool layered;
+layout(location=0) in vec3 point;
+layout(location=1) in vec2 uv;
+out vec2 st;
+out vec3 xyz;
+void main(){
+ vec3 p=R*(point-(kind==2?anchor:eye));
+ vec2 xy=p.xy*vec2(lens.x,-lens.y)+vec2(lens.z-240.,150.-lens.w)*p.z;
+ gl_Position=vec4(xy/vec2(240.,150.),kind==2?.999997*p.z:1.00015*p.z-.2,p.z);
+ // Use the same depth tolerance as correspondence validation. Only the
+ // occlusion pass writes depth, so coincident charts can still share colour.
+ if(cover&&p.z>.1){
+  float depth=layered?p.z+max(.001,p.z*.0005):1.028*p.z+.14;
+  gl_Position.z=p.z*(1.00015-.2/depth);
+ }
+ st=uv;xyz=point;
+}`
+const reliefFS=`#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D material;
+uniform sampler2D illumination;
+uniform bool chart;
+uniform bool layered;
+uniform vec3 eye;
+uniform vec3 anchor;
+uniform float radius;
+uniform int kind;
+uniform bool cover;
+in vec2 st;
+in vec3 xyz;
+out vec4 pixel;
+void main(){
+ vec4 c=texture(material,st);
+ if(chart)c.rgb=clamp(c.rgb/max(c.a,1./255.),0.,1.);
+ vec3 n=cross(dFdx(xyz),dFdy(xyz));
+ float w=1.-smoothstep(.30,1.,distance(eye,anchor)/radius);
+ // A road-aligned atlas is fixed to a two-sided surface, not to a
+ // production viewpoint. The origin for this kind only controls streaming.
+ if(kind==0||kind==1){
+  vec3 now=normalize(eye-xyz),original=normalize(anchor-xyz);
+  float observed=dot(n,original),projected=dot(n,now);
+  if(!gl_FrontFacing||observed<=0.||projected<=0.)discard;
+  // Suppress texture stretch as the view approaches a tangent from either side.
+  w*=smoothstep(.15,.55,min(observed,projected)/max(observed,projected));
+  float angle=dot(now,original);
+  w*=smoothstep(.80,.985,angle);
+ }
+ float alpha=w*c.a;
+ if(chart){
+  // Reduce unreliable paint at grazing angles and where a projected
+  // texel would sample a large footprint across missing measurements.
+  if(kind==3||kind==5){
+   float cosine=abs(dot(n,normalize(eye-xyz)))/max(1.e-12,length(n));
+   alpha*=smoothstep(.08,.38,cosine)*smoothstep(.035,.40,c.a);
+   // Estimate the albedo pedestal in atlas space (eight samples span
+   // 16.7 cm). Keep the measured fine band. Transfer only bounded changes
+   // to the current 3-D radiance field, especially on backlit surfaces.
+   vec4 broad=textureLod(material,st,3.);
+   vec3 mean=broad.rgb/max(1./255.,broad.a);
+   vec3 base=texelFetch(illumination,ivec2(gl_FragCoord.xy),0).rgb;
+   vec3 diff=mean-base;
+   vec3 detail=c.rgb-mean;
+   vec2 footprint=max(abs(dFdx(st)),abs(dFdy(st)))*vec2(textureSize(material,0));
+   float fine=1.-smoothstep(3.,9.,max(footprint.x,footprint.y));
+   float trust=1.-smoothstep(.06,.30,length(diff));
+   float support=smoothstep(.035,.24,broad.a);
+   vec3 direct=clamp(c.rgb-base,vec3(-.09),vec3(.09));
+   vec3 band=clamp(detail,vec3(-.16),vec3(.16))*(.42+.58*trust)+.28*trust*diff;
+   // Keep unreliable oblique observations from adding sharp fragments at
+   // chart borders. Confident, continuous charts can retain finer contrast.
+   if(layered){
+    float interior=smoothstep(.10,.48,broad.a)*smoothstep(.08,.46,c.a);
+    float compatible=1.-smoothstep(.04,.24,length(diff));
+    alpha*=mix(.25,1.,interior)*mix(.32,1.,compatible);
+    band*=.82+.40*compatible;
+   }
+   c.rgb=clamp(base+support*mix(.45*direct,band,fine),0.,1.);
+  }else if(layered&&(kind==4||kind==1)){
+   vec3 base=texelFetch(illumination,ivec2(gl_FragCoord.xy),0).rgb;
+   vec3 diff=c.rgb-base;
+   // Retain radiometric agreement at leaf/sky boundaries without blocking
+   // leaf gaps. Silhouettes are measured by the alpha channel of the mesh.
+   vec4 low=textureLod(material,st,2.);
+   vec3 average=low.rgb/max(1./255.,low.a);
+   float agreement=1.-smoothstep(.09,.44,length(average-base));
+   float bound=kind==4?.11:.23;
+   alpha*=mix(.15,.96,agreement);
+   diff-=clamp(average-base,vec3(-.12),vec3(.12))*(kind==4?.64:.38);
+   c.rgb=base+clamp(diff,vec3(-bound),vec3(bound));
+  }
+ }
+ if(alpha<(cover&&!chart?.32:.003))discard;
+ pixel=vec4(c.rgb,alpha);
+}`
+const gauss=program(splatVS,splatFS),road=program(roadVS,roadFS),sky=program(skyVS,skyFS)
+const relief=world.relief?program(reliefVS,reliefFS):null
+const pavement=g.createTexture(),horizon=g.createTexture(),pos=g.createTexture(), skyMap=g.createTexture(), order=g.createBuffer()
+const add=(a,b,k)=>a.map((v,i)=>v+k*b[i]), turn=(a,b,t)=>a.map((v,i)=>v*Math.cos(t)+b[i]*Math.sin(t))
+const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])
+const bins=new Uint32Array(65536), ranges=new Float32Array(world.ranges.flat())
+const callbacks=new Map(), cache=new Map()
+const lens=[313.16571,313.16571,237.3086,151.16855]
+let eye, base, origin, yaw=0, pitch=0, basis, selected=0, serial=0
+let active=null, task=null, last, pending=false, nextTick=0
+function bind(t,i){g.activeTexture(g.TEXTURE0+i);g.bindTexture(g.TEXTURE_2D,t)}
+function bytes(s){
+ if(Uint8Array.fromBase64)return Uint8Array.fromBase64(s)
+ const a=atob(s),out=new Uint8Array(a.length)
+ for(let i=0;i<a.length;i++)out[i]=a.charCodeAt(i)
+ return out
+}
+function tileAsset(key,...values){callbacks.get(key)?.(values)}
+async function fetchData(row){
+ const key=row.name
+ return new Promise((ok,no)=>{
+  const tag=document.createElement('script')
+  callbacks.set(key,ok)
+  tag.onload=()=>{callbacks.delete(key);tag.remove();no(Error('缺少场景数据 '+key))}
+  tag.onerror=()=>{callbacks.delete(key);tag.remove();no(Error('无法加载 '+key+'，请保留 tiles 目录'))}
+  tag.src='tiles/'+key+'.js'; document.body.appendChild(tag)
+ })
+}
+async function fetchAsset(row){
+ const data=await fetchData(row)
+ if(row.kind!==undefined){
+  const buf=await new Response(new Blob([bytes(data[0])]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+  if(buf.byteLength!==row.vertices*20+row.indices*4)throw Error('表面网格不完整 '+row.name)
+  const img=await createImageBitmap(new Blob([bytes(data[1])],{type:'image/png'}),{premultiplyAlpha:chart?'premultiply':'none',colorSpaceConversion:'none'})
+  return {row,img,vertices:new Float32Array(buf,0,row.vertices*5),faces:new Uint32Array(buf,row.vertices*20)}
+ }
+ if(row.level===undefined){
+  const img=new Image()
+  img.src='data:image/png;base64,'+data[1];await img.decode()
+  return {row,img,vertices:bytes(data[0])}
+ }
+ const stream=new Blob([bytes(data[0])]).stream().pipeThrough(new DecompressionStream('gzip'))
+ const buf=await new Response(stream).arrayBuffer()
+ if(buf.byteLength!==row.n*32)throw Error('场景数据不完整 '+row.name)
+ return {row,xyz:new Float32Array(buf),raw:new Uint32Array(buf)}
+}
+function needed(row,p){
+ const s=world.ranges[row.level]||[0,0,0,340]
+ let near=0,far=0
+ for(let i=0;i<3;i++){
+  const a=row.lo[i]-p[i],b=p[i]-row.hi[i]
+  near+=Math.max(0,a,b)**2;far+=Math.max(Math.abs(a),Math.abs(b))**2
+ }
+ return near<=((row.level===0||row.level>=4?20:s[3])+12)**2 && far>=Math.max(0,s[0]-12)**2
+}
+async function preload(p){
+ const fields=world.fields.filter(r=>needed(r,p)),roads=world.roads.filter(r=>needed(r,p))
+ const surfaces=(world.relief||[]).filter(r=>distance(r.origin,p)<=r.radius+12)
+ const list=[...fields,...roads,...surfaces]
+ const keep=new Set(list.map(r=>r.name))
+ for(const key of cache.keys())if(!keep.has(key))cache.delete(key)
+ let index=0,count=0
+ async function read(){
+  while(index<list.length){
+   const row=list[index++]
+   if(!cache.has(row.name))cache.set(row.name,await fetchAsset(row))
+   count++
+   if(!ready&&count%15===0)$('state').textContent='正在加载空间数据　'+count+' / '+list.length
+  }
+ }
+ await Promise.all(Array.from({length:10},read))
+ if(!fields.length)throw Error('机位超出场景范围')
+ return {center:p,fields:fields.map(r=>cache.get(r.name)),roads:roads.map(r=>cache.get(r.name)),surfaces:surfaces.map(r=>cache.get(r.name))}
+}
+function activate(batch){
+ // Conservative culling only. The visible support of every level is strictly
+ // inside the padded resident region, including when traversing in reverse.
+ const [px,py,pz]=batch.center, chunks=[], spans=[]
+ let size=0
+ for(const {row,xyz,raw} of batch.fields){
+  const band=world.ranges[row.level]
+  const max=(band[3]+12)**2,min=Math.max(0,band[0]-12)**2
+  const selected=new Uint32Array(row.n)
+  let n=0
+  for(let i=0;i<xyz.length;i+=8){
+   const x=xyz[i]-px,y=xyz[i+1]-py,z=xyz[i+2]-pz,r=x*x+y*y+z*z
+   if(r>=min&&r<=max)selected[n++]=i
+  }
+  if(n){
+   chunks.push({raw,selected,n})
+   spans.push([size,size+n,row.level,row.level===0||row.level>=4?Number(row.name.slice(1)):-1])
+   size+=n
+  }
+ }
+ const height=Math.ceil(size/2048)
+ if(!size||height>g.getParameter(g.MAX_TEXTURE_SIZE))throw Error('机位数据量超出 WebGL 限制')
+ const buf=new Uint32Array(height*16384)
+ let off=0
+ for(const {raw,selected,n} of chunks){
+  for(let t=0;t<n;t++){
+   let j=selected[t]
+   for(let i=0;i<8;i++)buf[off++]=raw[j++]
+  }
+ }
+ bind(pos,0)
+ g.texImage2D(g.TEXTURE_2D,0,g.RGBA32UI,4096,height,0,g.RGBA_INTEGER,g.UNSIGNED_INT,buf)
+ g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST)
+ g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST)
+ const roads=[]
+ for(const page of batch.roads){
+  if(!page.tex){
+   page.tex=g.createTexture();bind(page.tex,1)
+   g.texImage2D(g.TEXTURE_2D,0,g.RGB,g.RGB,g.UNSIGNED_BYTE,page.img)
+   for(const param of [g.TEXTURE_WRAP_S,g.TEXTURE_WRAP_T])g.texParameteri(g.TEXTURE_2D,param,g.CLAMP_TO_EDGE)
+   g.generateMipmap(g.TEXTURE_2D)
+   page.mesh=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,page.mesh)
+   g.bufferData(g.ARRAY_BUFFER,page.vertices,g.STATIC_DRAW)
+  }
+  roads.push(page)
+ }
+ if(active)for(const page of active.roads)if(!roads.includes(page)){
+  g.deleteTexture(page.tex);g.deleteBuffer(page.mesh);page.tex=page.mesh=null
+ }
+ const surfaces=batch.surfaces
+ for(const p of surfaces)if(!p.tex){
+  p.tex=g.createTexture();bind(p.tex,5)
+  g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,p.img)
+  for(const k of [g.TEXTURE_WRAP_S,g.TEXTURE_WRAP_T])g.texParameteri(g.TEXTURE_2D,k,g.CLAMP_TO_EDGE)
+  g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR_MIPMAP_LINEAR)
+  g.generateMipmap(g.TEXTURE_2D)
+  p.vbo=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,p.vbo);g.bufferData(g.ARRAY_BUFFER,p.vertices,g.STATIC_DRAW)
+  p.ibo=g.createBuffer();g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,p.ibo);g.bufferData(g.ELEMENT_ARRAY_BUFFER,p.faces,g.STATIC_DRAW)
+ }
+ if(active)for(const p of active.surfaces)if(!surfaces.includes(p)){
+  g.deleteTexture(p.tex);g.deleteBuffer(p.vbo);g.deleteBuffer(p.ibo);p.tex=p.vbo=p.ibo=null
+ }
+ active={center:batch.center,roads,surfaces,spans,size,xyz:new Float32Array(buf.buffer),
+         depth:new Uint16Array(size),visible:new Uint32Array(size),sorted:new Uint32Array(size)}
+}
+function acquisitionAxis(){
+ const values=[]
+ let n=0,a=0,b=0
+ for(const samples of world.anchors)for(const p of samples){
+  const x=p[0]-eye[0],y=p[1]-eye[1],z=p[2]-eye[2],r=x*x+y*y+z*z
+  if(r>=484)continue
+  const w=(1-r/484)**3/(1+r/36)
+  n+=w;a+=w*x;b+=w*y;values.push([x,y,w])
+ }
+ const cx=a/Math.max(1e-12,n),cy=b/Math.max(1e-12,n)
+ let u=0,v=0,total=1e-8
+ for(const [dx,dy,w] of values){
+  const x=dx-cx,y=dy-cy
+  u+=w*(x*x-y*y);v+=w*2*x*y;total+=w*(x*x+y*y)
+ }
+ return [u/total,v/total]
+}
+function backdrop(){
+ // Use the same compact radial kernel as the offscreen renderer.
+ const near=world.probes.points.map((p,i)=>[i,(p[0]-eye[0])**2+(p[1]-eye[1])**2+(p[2]-eye[2])**2])
+ near.sort((a,b)=>a[1]-b[1])
+ const edge=Math.min(8100,Math.max(1,near[8][1])),sel=near.slice(0,8)
+ const weights=sel.map(([,r])=>Math.max(0,1-r/edge)**2/(1+r/576))
+ const total=Math.max(.1,weights.reduce((a,b)=>a+b,0))
+ g.uniform1fv(g.getUniformLocation(sky,'probeId[0]'),sel.map(a=>a[0]))
+ g.uniform1fv(g.getUniformLocation(sky,'probeWeight[0]'),weights.map(x=>x/total))
+ g.uniform1i(g.getUniformLocation(sky,'residual'),3)
+}
+const illumination=chart?g.createTexture():null
+function draw(){
+ pending=false;if(!ready||failed)return
+ const right=turn(base[0],base[2],-yaw),look=turn(base[2],base[0],yaw)
+ const ahead=turn(look,base[1],pitch),down=turn(base[1],look,-pitch)
+ basis=[right,down,ahead]
+ const rot=new Float32Array([0,1,2].flatMap(j=>basis.map(axis=>axis[j])))
+ const {spans,xyz,visible,depth,sorted}=active
+ const [ex,ey,ez]=eye,[dx,dy,dz]=ahead,[rx,ry,rz]=right,[ux,uy,uz]=down
+ let n=0
+ bins.fill(0)
+ const limits=new Uint32Array(96),weights=new Float32Array(48)
+ let slots=0,totalWeight=0
+ for(const [lo,hi,level,source]of spans){
+  if(level===0||level>=4){
+   let d=Infinity
+   for(const p of world.anchors[source])d=Math.min(d,(p[0]-ex)**2+(p[1]-ey)**2+(p[2]-ez)**2)
+   if(d>=400)continue
+   if(slots===48)throw Error('过多重叠的观测')
+   const weight=(1-d/400)**2/(1+d/36)**2
+   weights[slots]=weight;if(level===0)totalWeight+=weight
+   limits[2*slots]=lo;limits[2*slots+1]=hi;slots++
+  }
+  const min=ranges[4*level]**2,max=ranges[4*level+3]**2
+  for(let j=lo,i=lo*8;j<hi;j++,i+=8){
+   const x=xyz[i]-ex,y=xyz[i+1]-ey,z=xyz[i+2]-ez,d=dx*x+dy*y+dz*z
+   if(d<=.22||Math.abs(rx*x+ry*y+rz*z)>1.45*d||Math.abs(ux*x+uy*y+uz*z)>1.07*d)continue
+   const r=x*x+y*y+z*z
+   if(r<min||r>=max)continue
+   const k=65535-Math.min(65534,Math.floor(d<100?d*560:56000+(d-100)*9))
+   visible[n]=j|(level<<28);depth[n++]=k;bins[k]++
+  }
+ }
+ let total=0
+ for(let i=1;i<65536;i++){const m=bins[i];bins[i]=total;total+=m}
+ for(let i=0;i<n;i++)sorted[bins[depth[i]]++]=visible[i]
+ function use(prog){
+  g.useProgram(prog);g.uniformMatrix3fv(g.getUniformLocation(prog,'R'),false,rot)
+  g.uniform4fv(g.getUniformLocation(prog,'lens'),lens)
+  if(prog!==sky)g.uniform3fv(g.getUniformLocation(prog,'eye'),eye)
+ }
+ g.disable(g.BLEND);g.depthMask(true);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT)
+ g.disable(g.DEPTH_TEST);g.disableVertexAttribArray(0);g.disableVertexAttribArray(1)
+ use(sky);g.uniform1i(g.getUniformLocation(sky,'skyTex'),2);backdrop();g.drawArrays(g.TRIANGLES,0,3)
+ let surfaces=active.surfaces.filter(p=>distance(eye,p.row.origin)<p.row.radius)
+ function material(cover,lit=false){
+  use(relief);g.uniform1i(g.getUniformLocation(relief,'material'),5)
+  g.uniform1i(g.getUniformLocation(relief,'illumination'),chart&&lit?6:5)
+  g.uniform1i(g.getUniformLocation(relief,'layered'),layered?1:0)
+  g.vertexAttribDivisor(0,0);g.enableVertexAttribArray(1)
+  g.uniform1i(g.getUniformLocation(relief,'chart'),chart?1:0)
+  g.uniform1i(g.getUniformLocation(relief,'cover'),cover?1:0)
+ }
+  function drawSurface(p){
+   g.uniform3fv(g.getUniformLocation(relief,'anchor'),p.row.origin)
+   g.uniform1f(g.getUniformLocation(relief,'radius'),p.row.radius)
+   g.uniform1i(g.getUniformLocation(relief,'kind'),p.row.kind)
+   bind(p.tex,5);g.bindBuffer(g.ARRAY_BUFFER,p.vbo);g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,p.ibo)
+   g.vertexAttribPointer(0,3,g.FLOAT,false,20,0);g.vertexAttribPointer(1,2,g.FLOAT,false,20,12)
+   g.drawElements(g.TRIANGLES,p.row.indices,g.UNSIGNED_INT,0)
+  }
+ if(chart&&surfaces.length){
+  g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA)
+  g.enableVertexAttribArray(0);material(false)
+  for(const kind of (layered?[2]:[2,1]))for(const p of surfaces)if(p.row.kind===kind)drawSurface(p)
+  g.disable(g.BLEND)
+  surfaces=surfaces.filter(p=>layered?p.row.kind!==2:p.row.kind===3)
+ }
+ g.enable(g.DEPTH_TEST);use(road);g.uniform1i(g.getUniformLocation(road,'asphalt'),1)
+ g.uniform1i(g.getUniformLocation(road,'light'),4)
+ g.uniform3fv(g.getUniformLocation(road,'camera'),eye)
+ g.enableVertexAttribArray(0);g.vertexAttribDivisor(0,0);g.enableVertexAttribArray(1)
+ for(const page of active.roads){
+  g.uniform1f(g.getUniformLocation(road,'page'),page.row.start/192)
+  bind(page.tex,1);g.bindBuffer(g.ARRAY_BUFFER,page.mesh)
+  g.vertexAttribPointer(0,3,g.FLOAT,false,20,0);g.vertexAttribPointer(1,2,g.FLOAT,false,20,12)
+  g.drawArrays(g.TRIANGLE_STRIP,0,page.row.n)
+ }
+ g.disableVertexAttribArray(1);g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA)
+ g.depthMask(false);use(gauss);g.uniform1f(g.getUniformLocation(gauss,'variance'),.1)
+ if(totalWeight<.000099)throw Error('当前位置缺少近景观测')
+ g.uniform4f(g.getUniformLocation(gauss,'radiance'),.84,1.,.18,1.)
+ g.uniform4fv(g.getUniformLocation(gauss,'supportFilter'),world.supportFilter||[0,0,.18,0])
+ g.uniform3fv(g.getUniformLocation(gauss,'viewGuard'),world.viewGuard||[0,0,0])
+ g.uniform2fv(g.getUniformLocation(gauss,'axis'),acquisitionAxis())
+ g.uniform1i(g.getUniformLocation(gauss,'chart'),chart?1:0)
+ g.uniform1i(g.getUniformLocation(gauss,'numSources'),slots)
+ g.uniform2uiv(g.getUniformLocation(gauss,'limits[0]'),limits)
+ g.uniform1fv(g.getUniformLocation(gauss,'coefficients[0]'),weights.map(w=>w/totalWeight))
+ g.uniform2f(g.getUniformLocation(gauss,'pixelScale'),canvas.width/480,canvas.height/300)
+ g.uniform4fv(g.getUniformLocation(gauss,'ranges[0]'),ranges)
+ g.uniform1i(g.getUniformLocation(gauss,'splats'),0)
+ g.bindBuffer(g.ARRAY_BUFFER,order);g.bufferData(g.ARRAY_BUFFER,sorted.subarray(0,n),g.DYNAMIC_DRAW)
+ g.vertexAttribIPointer(0,1,g.UNSIGNED_INT,4,0);g.vertexAttribDivisor(0,1)
+ g.drawArraysInstanced(g.TRIANGLE_STRIP,0,4,n)
+ if(surfaces.length){
+  if(chart){
+   bind(illumination,6)
+   g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST)
+   g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST)
+   g.copyTexImage2D(g.TEXTURE_2D,0,g.RGBA,0,0,canvas.width,canvas.height,0)
+  }
+  g.colorMask(false,false,false,chart);g.depthMask(true);g.disable(g.BLEND)
+  if(chart){
+   material(true,true)
+   for(const p of surfaces)drawSurface(p)
+   g.depthMask(false);g.enable(g.BLEND);g.blendFunc(g.ZERO,g.ONE_MINUS_SRC_ALPHA)
+   use(gauss);g.disableVertexAttribArray(1)
+   g.bindBuffer(g.ARRAY_BUFFER,order);g.vertexAttribIPointer(0,1,g.UNSIGNED_INT,4,0);g.vertexAttribDivisor(0,1)
+  }
+  g.uniform1i(g.getUniformLocation(gauss,'obstruction'),1)
+  g.drawArraysInstanced(g.TRIANGLE_STRIP,0,4,n)
+  g.uniform1i(g.getUniformLocation(gauss,'obstruction'),0)
+  if(!chart){
+   material(true)
+   for(const p of surfaces)if(p.row.kind!==2)drawSurface(p)
+  }
+  g.colorMask(true,true,true,!chart);g.enable(g.BLEND);g.depthMask(false)
+  if(chart)g.blendFunc(g.DST_ALPHA,g.ONE_MINUS_DST_ALPHA)
+  material(false,true)
+  for(const p of surfaces)drawSurface(p)
+  g.disableVertexAttribArray(1)
+ }
+ if(chart){
+  g.colorMask(false,false,false,true);g.clearColor(0,0,0,1);g.clear(g.COLOR_BUFFER_BIT)
+  g.colorMask(true,true,true,true)
+ }
+ const error=g.getError();if(error)throw Error('WebGL '+error)
+ serial++
+ $('state').textContent=(n/10000).toFixed(1)+' 万个高斯参与绘制　·　距参考机位 '+distance(eye,origin).toFixed(2)+' m'
+}
+function settle(){
+ if(failed)return
+ ready=!!active && distance(eye,active.center)<=11
+ if(ready)draw()
+ else $('state').textContent='正在载入附近的三维数据…'
+ if(task || ready&&distance(eye,active.center)<7)return
+ task=preload(eye.slice()).then(batch=>{
+  task=null
+  if(distance(batch.center,eye)<=11)activate(batch)
+  settle()
+ }).catch(fail)
+}
+function updateStation(){
+ const [site,s]=route[selected]
+ $('frame').value=selected;$('site').value=site
+ $('station').textContent=(s/1000).toFixed(3)+' km　'+(selected+1)+' / '+route.length
+}
+function stop(){
+ playing=false;$('play').textContent='沿线行驶'
+}
+function follow(k,auto=false){
+ if(!auto){stop();pitch=yaw=0}
+ selected=Math.max(0,Math.min(route.length-1,Math.round(k)))
+ const row=route[selected]
+ origin=row.slice(2,5);eye=origin.slice()
+ base=[row.slice(5,8),row.slice(8,11),row.slice(11,14)]
+ updateStation();settle()
+}
+function move(axis,step){
+ stop()
+ if(!ready)return
+ const next=add(eye,basis[axis],step)
+ let nearest=0,limit=Infinity
+ for(let i=0;i<route.length;i++){
+  const r=route[i],v=(r[2]-next[0])**2+(r[3]-next[1])**2+(r[4]-next[2])**2
+  if(v<limit){limit=v;nearest=i}
+ }
+ if(limit>17**2){$('state').textContent='已到采集走廊边缘，可回到参考机位';return}
+ eye=next;selected=nearest;origin=route[selected].slice(2,5)
+ updateStation();settle()
+}
+const keys=new Set(), keyMap={w:[2,1],s:[2,-1],a:[0,-1],d:[0,1],q:[1,1],e:[1,-1]}
+function pulse(now){
+ const dt=Math.max(.01,Math.min(.16,(now-(last||now-16))/1000))
+ last=now
+ if(ready&&playing&&now>=nextTick){
+  if(selected+1===route.length)stop()
+  else {follow(selected+1,true);nextTick=now+100}
+ }else if(ready&&keys.size){
+  const [axis,sign]=keyMap[keys.values().next().value]
+  move(axis,sign*dt*6)
+ }
+ if(playing||keys.size)requestAnimationFrame(pulse)
+ else last=undefined
+}
+function wake(){if(last===undefined){last=performance.now();requestAnimationFrame(pulse)}}
+function resizeView(){
+ const scale=+$('resolution').value
+ canvas.width=960*scale;canvas.height=600*scale
+ g.viewport(0,0,canvas.width,canvas.height)
+ if(ready)draw()
+}
+function controls(){
+ $('resolution').value=new URLSearchParams(location.search).get('hd')==='1'?'2':'1'
+ $('resolution').onchange=resizeView
+ resizeView()
+ $('frame').max=route.length-1
+ sites.forEach(({center},i)=>$('site').add(new Option((center/1000).toFixed(3)+' km',i)))
+ $('site').onchange=()=>follow(sites[+$('site').value].middle)
+ $('reset').onclick=()=>follow(selected)
+ $('prev').onclick=()=>follow(selected-1)
+ $('next').onclick=()=>follow(selected+1)
+ $('frame').oninput=$('frame').onchange=()=>follow(+$('frame').value)
+ $('play').onclick=()=>{
+  if(playing){stop();return}
+  if(selected===route.length-1)follow(0)
+  playing=true;nextTick=0;$('play').textContent='暂停';wake()
+ }
+ window.addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase()
+  if(e.ctrlKey||e.metaKey||e.altKey)return
+  if(Object.hasOwn(keyMap,k)){e.preventDefault();stop();keys.add(k);wake()}
+  if(k==='arrowleft'||k==='arrowright'){e.preventDefault();follow(selected+(k==='arrowleft'?-1:1))}
+ })
+ window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()))
+ window.addEventListener('blur',()=>keys.clear())
+ canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId)
+ canvas.onpointermove=e=>{
+  if(!canvas.hasPointerCapture(e.pointerId)||!ready)return
+  yaw-=e.movementX*.003;pitch=Math.max(-1.5,Math.min(1.5,pitch-e.movementY*.003))
+  if(!pending){pending=true;requestAnimationFrame(draw)}
+ }
+ canvas.onwheel=e=>{e.preventDefault();move(2,Math.max(-2,Math.min(2,-e.deltaY*.008)))}
+}
+async function volume(row,t,unit){
+ const [w,h,d]=row.size
+ if(Math.max(w,h,d)>g.getParameter(g.MAX_3D_TEXTURE_SIZE))throw Error('浏览器三维纹理容量不足')
+ const [buf]=await fetchData(row)
+ const stream=new Blob([bytes(buf)]).stream().pipeThrough(new DecompressionStream('gzip'))
+ const data=new Uint8Array(await new Response(stream).arrayBuffer())
+ if(data.length!==w*h*d*4)throw Error('场景数据不完整 '+row.name)
+ const target=g.TEXTURE_3D
+ g.activeTexture(g.TEXTURE0+unit);g.bindTexture(target,t)
+ g.texImage3D(target,0,g.RGBA8,w,h,d,0,g.RGBA,g.UNSIGNED_BYTE,data)
+ g.texParameteri(target,g.TEXTURE_MIN_FILTER,g.LINEAR)
+ if(unit===4)g.texParameteri(target,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE)
+ for(const v of [g.TEXTURE_WRAP_T,g.TEXTURE_WRAP_R])g.texParameteri(target,v,g.CLAMP_TO_EDGE)
+}
+async function start(){
+ bind(skyMap,2)
+ g.texImage2D(g.TEXTURE_2D,0,g.RGB,256,64,0,g.RGB,g.UNSIGNED_BYTE,bytes(world.sky))
+ g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR)
+ g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE)
+ await Promise.all([volume(world.probes,horizon,3),volume(world.appearance,pavement,4)])
+ controls()
+ const i=Number(new URLSearchParams(location.search).get('frame'))
+ follow(Number.isFinite(i)?i:0)
+}
+start().catch(fail)
+</script></html>

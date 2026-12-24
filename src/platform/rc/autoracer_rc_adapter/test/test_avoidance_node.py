@@ -124,6 +124,80 @@ def test_duplicate_timestamp_does_not_refresh_watchdog(context):
     finally: n.destroy_node()
 
 
+@pytest.mark.parametrize("prior", [
+    "matched", "missing", "wrong_frame", "invalid_yaw", "expired", "disabled",
+])
+def test_viewpoint_at_grid_stamp_preserves_latest_planning_pose(context, prior):
+    """An odometry callback can arrive before both grid callbacks."""
+    n = node(context)
+    try:
+        n.perception_input = "indoor_fused"
+        if prior != "disabled":
+            n._observer_offset = .25
+        data = inputs(n)
+        now = n.get_clock().now()
+        earlier = rclpy.time.Time(nanoseconds=now.nanoseconds - 50_000_000).to_msg()
+        old = deepcopy(data["odom"])
+        old.header.stamp = earlier
+        old.pose.pose.position.x = .1
+        if prior == "wrong_frame":
+            old.header.frame_id = "odom"
+        if prior == "invalid_yaw":
+            old.pose.pose.orientation.w = 0.
+        if prior != "missing":
+            n.receive("odom", old)
+        if prior == "expired":
+            stamp = n.inputs["odom"][0]
+            n._scan_poses[stamp] = (time.monotonic()-1., old)
+        if prior == "matched":
+            duplicate = deepcopy(old)
+            duplicate.pose.pose.position.x = 99.
+            n.receive("odom", duplicate)
+        data["odom"].header.stamp = now.to_msg()
+        data["odom"].pose.pose.position.x = .16
+        for k in ("odom", "steer", "reference"):
+            n.receive(k, data[k])
+        grid = data["camera"]
+        grid.header.stamp = earlier
+        n.receive("fused", grid)
+        n.receive("objects", grid)
+        observed = []
+        n.tracker.update = lambda grid, observer: observed.append(observer) or ()
+        result = n.compute(now.nanoseconds)
+        assert len(observed) == 1
+        if prior == "matched":
+            assert observed[0] is not None
+            np.testing.assert_allclose(observed[0], [.35, 0.])
+        else:
+            assert observed[0] is None
+        np.testing.assert_allclose(result.xy[0], [.16, 0.], atol=1e-6)
+        assert n.compute(now.nanoseconds + 210_000_000).reason.startswith("STALE_")
+    finally:
+        n.destroy_node()
+
+
+def test_scan_pose_history_bounded_and_reset_after_clock_rollback(context):
+    n = node(context)
+    try:
+        n._observer_offset = .25
+        msg = inputs(n)["odom"]
+        now = n.get_clock().now().nanoseconds
+        for i in range(12, 0, -1):
+            sample = deepcopy(msg)
+            sample.header.stamp = rclpy.time.Time(nanoseconds=now-i*10_000_000).to_msg()
+            n.receive("odom", sample)
+        assert len(n._scan_poses) == 8
+        assert n._scan_origin(now-120_000_000) is None
+        assert n._scan_origin(now-10_000_000) is not None
+        captures(n)
+        n.last_now = now + 10_000_000_000
+        n.tick()
+        assert not n._scan_poses
+        assert n.output.messages[-1].points == []
+    finally:
+        n.destroy_node()
+
+
 @pytest.mark.parametrize('bad_field', ['frame', 'values', 'rotation', 'length'])
 def test_invalid_camera_clears_previous_valid_input(context, bad_field):
     n = node(context)
