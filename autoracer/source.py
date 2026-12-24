@@ -21,26 +21,9 @@ SOURCE_TYPES = {
     "dependencies": {"patch", "repos", "tsv", "yaml"},
     "courses": {"csv", "json"},
     "tools": {"py", "yaml", "patch"},
-    "simulation/plan5": set("xml h cpp c sh py yaml json tcl sha256".split()),
-    "simulation/carmaker": {"py", "cpp", "h", "cu"},
-    "simulation/indoor": {"py", "cpp"},
 }
 EXCEPTIONS = {
-    "simulation/carmaker/pix_view.html",
-    "simulation/carmaker/pix_sensor_view.html",
-    "simulation/carmaker/pix_compare.html",
-    "simulation/carmaker/pix_fit.html",
-    "simulation/carmaker/pix_fit_course.html",
-    "simulation/carmaker/pix_fit_distill.html",
-    "simulation/carmaker/pix_fit_hd.html",
-    "simulation/carmaker/pix_fit_view.html",
-    "simulation/carmaker/pix_fit_build.sh",
-    "simulation/carmaker/pix_hybrid.html",
-    "simulation/carmaker/pix_hybrid.js",
     "src/platform/hooke2/hooke2_description/mesh/dtv.fbx",
-    "simulation/plan5/project/src/Makefile",
-    *("simulation/plan5/host/" + name for name in
-      ("OuterSkin.obj", "inside", "cache-start", "display", "tm99", "tm99-envelope", "report")),
     *("src/platform/rc/autoracer_rc_adapter/scripts/" + name for name in
       ("g90_nmea_adapter", "g90_ntrip_relay", "manual_initial_pose_bridge",
        "rc_indoor_perception", "rc_obstacle_avoidance")),
@@ -49,7 +32,6 @@ EXCEPTIONS = {
 
 def implementation_files(root=ROOT, *, parts=None):
     files = [] if parts else ["AutoRacer", ".gitattributes", "defaults.env", "migration.sha256", "tests/verify_isolation.sh",
-             "tests/tm99_nodes.py", "tests/tm99_gnss.cpp", "tests/tm99_observer.cpp", "tests/tm99_control.cpp",
              "docs/rc_temporary_steering_polarity.md", *MISSION_EXAMPLES]
     for part, extensions in SOURCE_TYPES.items():
         if parts and part not in parts:
@@ -198,7 +180,7 @@ def capture(root, folder):
         if head:
             require(bool(re.fullmatch("[a-f0-9]{40}", head)), "invalid product commit")
             status = git(root, "status", "--porcelain=v1", "--untracked-files=all", "--",
-                         "src", "scripts", "dependencies", "autoracer", "AutoRacer", "simulation",
+                         "src", "scripts", "dependencies", "autoracer", "AutoRacer",
                          "courses", "tools", "defaults.env", *MISSION_EXAMPLES).decode()
     (folder / "product_git_status.txt").write_text(status)
     (folder / "product_sources.json").write_bytes(canonical(files))

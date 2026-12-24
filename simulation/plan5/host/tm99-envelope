@@ -1,6 +1,0 @@
-#!/bin/bash
-set -euo pipefail
-D=$(dirname "$(readlink -f "$0")")
-export AUTORACER_ENVELOPE=1
-echo "diagnostic_only=OuterSkin.obj"
-exec "$D/tm99" "$@"

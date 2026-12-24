@@ -6,11 +6,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from autoracer import plan5, vehicles
+from autoracer import vehicles
 from autoracer.common import Invalid
 from autoracer.integration import provenance
 from autoracer.routes import catalog, inspect_route
-from scripts.pack_plan5 import pack
 from tests.delivery import FILES, ROOT
 
 
@@ -102,150 +101,8 @@ class Repository(unittest.TestCase):
                            ".staging/" + "unified-", "staging/" + "unified-"):
                 self.assertNotIn(legacy.encode(), text, name)
         for name in ("src/core/autoracer_planning/package.xml", "scripts/lib/rc/adapter.bash",
-                     "src/platform/hooke2/hooke2_interface/package.xml", "simulation/plan5/project/run_carmaker.sh"):
+                     "src/platform/hooke2/hooke2_interface/package.xml"):
             self.assertIn(name, FILES)
-
-    def test_plan5_rebuild_without_a_checkout(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / "deployment"
-            self.assertEqual(pack(target), plan5.BUNDLE)
-            self.assertTrue((target / "product/scripts/lib/workspace.bash").is_file())
-            self.assertTrue((target / "project/tools/evaluate_tm99_race_contract.py").is_file())
-            self.assertTrue((target / "product" / vehicles.HOOKE /
-                             "can_driver/launch/can_driver_node_socket_can0.launch.xml").is_file())
-            with patch.object(plan5, "RELEASE", target):
-                self.assertTrue(plan5.verified())
-                self.assertFalse(plan5.verified(runtime=True))
-                backend = target / "project/run_carmaker.sh"
-                self.assertTrue(os.access(backend, os.X_OK))
-                for tree in ("src", "scripts", "dependencies"):
-                    deployed = target / "product" / tree
-                    for path in deployed.rglob("*"):
-                        if path.is_file():
-                            original = ROOT / path.relative_to(target / "product")
-                            self.assertEqual(path.read_bytes(), original.read_bytes(), original)
-                extra = target / "product/src/stale.py"
-                extra.touch()
-                self.assertFalse(plan5.verified())
-                extra.unlink()
-                backend.chmod(0o600)
-                self.assertFalse(plan5.verified())
-                backend.chmod(0o700)
-                backend.unlink()
-                self.assertFalse(plan5.verified())
-
-    def test_plan5_rejects_experiments_and_independent_controllers_before_copy(self):
-        # Start from a complete, otherwise buildable tree. Testing only a partial
-        # fixture can hide a permissive packer behind an unrelated missing file.
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Path(tmp) / "fixture"
-            identity = pack(fixture)
-            root = fixture / "product"
-            sim = root / "simulation/plan5"
-            sim.mkdir(parents=True)
-            for name in ("host", "project"):
-                (fixture / name).rename(sim / name)
-            (fixture / "autoracer").rename(root / "autoracer")
-            with patch("scripts.pack_plan5.ROOT", root):
-                self.assertEqual(pack(Path(tmp) / "control"), identity)
-                for path in (
-                    sim / "project/tools/tm99_plan5_release_cleanup_v1.py",
-                    sim / "project/config/cross_scene_ekf_3d_v1.param.yaml",
-                    sim / "project/tools/unregistered_experiment.py",
-                    sim / "host/drive",
-                    root / vehicles.HOOKE / "hooke2_interface/tools/vehicle_interface_test_script.py",
-                    root / vehicles.HOOKE / "can_driver/launch/can_driver_node_socket_can1.launch.xml",
-                    root / vehicles.HOOKE / "can_driver/can_client/third_lib/kvaser_can/include/canlib.h",
-                    root / "src/core/autoracer_control/launch/drive.launch.py",
-                ):
-                    with self.subTest(path=path.relative_to(root)):
-                        path.parent.mkdir(parents=True, exist_ok=True)
-                        path.write_text("unexpected input\n")
-                        with self.assertRaisesRegex(ValueError, "undeclared"):
-                            pack(Path(tmp) / "rejected")
-                        self.assertFalse((Path(tmp) / "rejected").exists())
-                        path.unlink()
-                (sim / "project/run_tm99_plan5.sh").unlink()
-                with self.assertRaisesRegex(ValueError, "missing"):
-                    pack(Path(tmp) / "incomplete")
-
-    def test_plan5_binds_workspace_to_the_supplied_release(self):
-        import runpy
-
-        with tempfile.TemporaryDirectory() as tmp:
-            release = Path(tmp) / "release"
-            pack(release)
-            product = release / "product"
-            session = runpy.run_path(str(release / "host/session.py"))
-            with patch.dict(os.environ, {"PATH": "/usr/bin:/bin", "AUTORACER_PROFILE": "rc"}, clear=True):
-                env = session["session_environment"](release)
-
-            def select(**overrides):
-                return subprocess.run(["bash", "-eu", "-c", """
-                    source scripts/lib/workspace.bash
-                    autoracer_select_workspace "$PWD" "$AUTORACER_PROFILE"
-                    autoracer_select_workspace "$PWD" "$AUTORACER_PROFILE"
-                    [[ "$AUTORACER_PRODUCT_WS" == "$PWD" && -z "$AUTORACER_COMMON_WS" &&
-                       "$AUTORACER_VENDOR_WS" == "$PWD/vendor_ws" ]]
-                """], cwd=product, env={**env, **overrides}, stdin=subprocess.DEVNULL,
-                    capture_output=True, text=True, timeout=5)
-
-            result = select()
-            self.assertEqual(result.returncode, 0, result.stderr)
-            other = Path(tmp) / "other"
-            (other / "product").mkdir(parents=True)
-            (other / "source.sha256").write_bytes((release / "source.sha256").read_bytes())
-            self.assertNotEqual(select(AUTORACER_SIMULATION_RELEASE=str(other)).returncode, 0)
-            self.assertNotEqual(select(AUTORACER_SIMULATION_RELEASE="").returncode, 0)
-            (product / "AutoRacer").touch()
-            self.assertNotEqual(select().returncode, 0)
-            (product / "AutoRacer").unlink()
-            (release / "source.sha256").unlink()
-            self.assertNotEqual(select().returncode, 0)
-
-    def test_plan5_runtime_separates_external_assets_from_deployed_scripts(self):
-        from autoracer.common import digest
-
-        with tempfile.TemporaryDirectory() as tmp:
-            release = Path(tmp) / "release"
-            identity = pack(release)
-            for item in plan5.RUNTIME:
-                path = release / item
-                if item.endswith("linux64"):
-                    path.touch(mode=0o700)
-                else:
-                    path.mkdir(parents=True, exist_ok=True)
-            project = release / "project"
-            (project / "Data/Config").mkdir()
-            (project / "Data/Config/VehicleInfo.param.yaml").write_text("external asset")
-            product = release / "product"
-            (product / "maps" / plan5.MAP).mkdir()
-            route = product / "courses" / plan5.COURSE
-            route.mkdir()
-            (route / "road_extents.csv").write_bytes(b"road")
-            egg = product / "install/autoracer_safety/lib/python3.10/site-packages/autoracer-safety.egg-link"
-            egg.parent.mkdir(parents=True)
-            egg.write_text("/opt/ipg/carmaker/linux64-15.1/autoracer_hooke/build/autoracer_safety\n")
-            hooke = "autoracer_hooke2_bringup"
-            runtime = "autoracer_safety/autoracer_safety/race_runtime_manager.py"
-            for link, original in (
-                (product / "build" / runtime, product / "src/core" / runtime),
-                (product / "install" / hooke / "share" / hooke / "launch/race.launch.py",
-                 product / vehicles.HOOKE / hooke / "launch/race.launch.py"),
-            ):
-                link.parent.mkdir(parents=True)
-                link.symlink_to(original)
-            # Check the actual runtime verifier against a synthetic filesystem.
-            # No installed ROS or simulator process is needed.
-            with patch.object(plan5, "ROAD_SHA", digest(b"road")):
-                self.assertTrue(plan5.verified(release, identity, runtime=True))
-                for name in ("config/override.param.yaml", "run_override.sh", "drive"):
-                    with self.subTest(extra=name):
-                        extra = project / name
-                        extra.touch(mode=0o700)
-                        self.assertFalse(plan5.verified(release, identity, runtime=True))
-                        extra.unlink()
-                        self.assertTrue(plan5.verified(release, identity, runtime=True))
 
     def test_foreign_ros_overlay_rejected_before_setup(self):
         for name, value in (("AUTORACER_PRODUCT_ROOT", "/other/product"),
@@ -311,3 +168,61 @@ class Repository(unittest.TestCase):
             self.assertEqual(catalog(tmp), [])
             with self.assertRaises(Invalid):
                 inspect_route(tmp, "rc_campus_long_route_v1")
+
+
+class SeparateSimulator(unittest.TestCase):
+    def test_vehicle_archive_has_driver_and_no_engine(self):
+        import ast
+        for name in FILES:
+            self.assertFalse(name.startswith(("platforms/", "simulation/", "scripts/pack_plan5",
+                                              "scripts/stage_plan5", "tests/test_pix")), name)
+            if not name.endswith(".py"):
+                continue
+            for node in ast.walk(ast.parse((ROOT / name).read_bytes())):
+                imports = ([n.name for n in node.names] if isinstance(node, ast.Import) else
+                           [node.module] if isinstance(node, ast.ImportFrom) and not node.level else [])
+                self.assertFalse(any((n or "").split(".")[0] in ("platforms", "simulation", "carla")
+                                     for n in imports), name)
+        for path in ("autoracer_control/include/autoracer_control/feedback.hpp",
+                     "autoracer_localization/autoracer_localization/online.py",
+                     "autoracer_planning/autoracer_planning/racing.py"):
+            self.assertIn("src/core/" + path, FILES)
+
+    def test_installation_cannot_inject_or_replace_driver(self):
+        from autoracer import simulation
+        from autoracer.common import canonical, digest
+        from tests.delivery import snapshot
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            from io import BytesIO
+            from zipfile import ZipFile
+            product = snapshot()
+            with ZipFile(BytesIO(product)) as archive:
+                files = {item.filename: archive.read(item) for item in archive.infolist()}
+                executables = {item.filename for item in archive.infolist() if item.external_attr >> 16 & 0o111}
+            files.update({"platforms/carmaker/manager.py": b"# mock backend", "run.py": b"# mock CLI"})
+            record = canonical(dict(schema=1, product=digest(product),
+                                    files={k: [digest(v), k in executables] for k, v in files.items()}))
+            sha = digest(record)
+            root = folder / sha
+            for name, contents in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(contents)
+                if name in executables:
+                    (root / name).chmod(0o700)
+            (root / "release.json").write_bytes(record)
+            with patch.object(simulation, "BINDING", folder / "binding"), patch("subprocess.call") as run:
+                with self.assertRaises(Invalid):
+                    simulation.run_external(["pix", "bench"])
+                with self.assertRaises(Invalid):
+                    simulation.bind(root, "0" * 64)
+                self.assertFalse(simulation.bind(root, sha)["execution_authorized"])
+                self.assertEqual(simulation.installed(), root)
+                (root / "extra.py").touch()
+                with self.assertRaises(Invalid):
+                    simulation.run_external(["indoor"])
+                (root / "extra.py").unlink()
+                (root / "run.py").write_text("raise SystemExit(1)")
+                with self.assertRaises(Invalid):
+                    simulation.run_external(["pix", "bench"])
+                run.assert_not_called()

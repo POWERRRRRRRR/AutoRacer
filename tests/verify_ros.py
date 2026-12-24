@@ -1,4 +1,4 @@
-"""Installed ROS checks of the Pilot CDR readers and C32 simulation. No publishers."""
+"""Installed ROS checks of the Pilot CDR readers and C32 inputs. No publishers."""
 
 from collections import Counter
 import json
@@ -65,11 +65,13 @@ def verify(workspace):
     return results
 
 
-def verify_c32():
+def verify_c32(scan=None):
     """Use the installed geometry library on rays alone, independent of any route."""
     import numpy as np
     from ament_index_python.packages import get_package_prefix
-    from simulation.indoor.lidar import LOCAL_SHAPE, Perception, near_rays, scan
+    from tests.rc_fixture import LOCAL_SHAPE, Perception, near_rays
+    if scan is None:
+        from tests.rc_fixture import reference_scan as scan
 
     library = Path(get_package_prefix("autoracer_rc_adapter")) / "lib/libindoor_geometry.so"
     origin = np.array([-6., -6.])

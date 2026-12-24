@@ -165,7 +165,7 @@ def verify_rc():
                     ("run", name, "--dry-run", "--expect", before["plan_sha256"])):
             rejected(root, *bad)
         reviewed = ("run", name, "--dry-run", "--expect", plan["plan_sha256"])
-        with (root / "scripts/stage_plan5.py").open("a") as stream:
+        with (root / "autoracer/plan5.py").open("a") as stream:
             stream.write("\n# unrelated simulation deployment\n")
         require(parse(command(root, *reviewed))["plan_sha256"] == plan["plan_sha256"],
                 "unrelated deployment tool invalidated the reviewed RC task")

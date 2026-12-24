@@ -30,6 +30,30 @@ trajectory_gap ground_truth_continuous sim_to_wall_ratio""".split()
 )
 
 
+# Plan 5 split. The comparison requires both the complete historical file set
+# and the actual digests of the two updated entries. Never omit a file from
+# the identity. Unchanged legacy manifests retain their original digest.
+PRE_SPLIT_FILES = {
+    "fixed_course.py": "1cdadfaa62b6ed783d15bdb5b7d63ece219e5e3db36a4ebaa2b3a7f47440dffc",
+    "derive_tm99_race_safety_course.py": "c6685f06595f982f74b6d9af8f24afafa39c3b8c9a28b4f494f58f12d8d4fd43"
+}
+
+
+def fixed_identity(fixed):
+    base = dict(fixed)
+    changes = {}
+    for suffix, original in PRE_SPLIT_FILES.items():
+        names = [name for name in fixed if name.endswith("/" + suffix)]
+        require(len(names) <= 1, "ambiguous contract member")
+        if names and fixed[names[0]] != original:
+            changes[suffix] = fixed[names[0]]
+            base[names[0]] = original
+    baseline = digest(canonical(base))
+    if not changes:
+        return baseline
+    return digest(canonical(dict(schema=2, baseline=baseline, changed=changes)))
+
+
 def fingerprints(raw):
     assets = {}
     for line in raw.decode().splitlines():
@@ -64,7 +88,8 @@ def fingerprints(raw):
         variant=variants[0],
         files=len(assets),
         fingerprint_sha256=digest(raw),
-        fixed_assets_sha256=digest(canonical(fixed)),
+        fixed_assets_sha256=fixed_identity(fixed),
+        fixed_manifest_sha256=digest(canonical(fixed)),
         probe_sha256=single("race_runtime_probe.py"),
         test_sha256=single(TEST),
         entry_sha256=single("run_tm99_plan5.sh"),

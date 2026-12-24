@@ -179,6 +179,19 @@ python3 -B -S -m tests.delivery
 - `campaign 计划.json [尝试.json]` 先锁定五类场景、种子、版本与预算，再逐次核查配对结果。输入结构与负例见 [配对测试](tests/test_platform.py)。这个检查器不签发批准，也不凭提交者给出的证据摘要判定原始文件真实。
 
 <a id="carmaker"></a>
+<a id="sim-install"></a>
+### 安装独立仿真项目
+
+实车运行和 `./AutoRacer verify` 不要求安装模拟器。仿真器按平台放在独立的 AutoRacerSim 项目。终端旧命令 `sim pix`、`sim indoor`、`sim stage` 只转发到已核对的 CarMaker 发行版，不查找相邻工作树。将尖括号变量替换为前一步输出，选择已有空间充足的本地目录和新文件名。
+
+1. AutoRacer 导出 `./AutoRacer export-runtime <绝对路径.zip>`，记下产品 SHA-256。
+2. AutoRacerSim 安装 `./AutoRacerSim install <绝对路径.zip> --sha256 <产品摘要>`。用 `./AutoRacerSim platforms` 列平台，用 `./AutoRacerSim carmaker verify` 核对 Plan 5 部署包。可用 `./AutoRacerSim carla check` 离线核查 CARLA 依赖。
+3. 需要使用原有终端或实验台时，回 AutoRacer 执行 `./AutoRacer sim bind <release绝对路径> --expect <安装摘要>`。绑定只保存本机版本选择。安装受控资产和构建所选环境后再运行仿真。源码变化后重新导出、安装和绑定。继续读取历史记录不需要重跑。
+
+数据独立导入。用 `./AutoRacerSim carmaker assets route --from-dir <数据根目录>` 准备路线对比，`rc` 准备四张 RC 地图及试验输入，`sensors` 包含路线、三维场景、定位图和传感器试验输入。后者可加 `--recordings <TM99/data 的绝对路径>` 只读挂接原始录包。省略 `--from-dir` 只检查已安装文件。只复制清单中的数据文件，不从数据根目录执行代码。RC 的 ROS 依赖和产品需在安装目录单独构建。
+
+以下 PIX 和 RC 仿真命令中的相对数据与产物路径以所选安装目录为准。原产品 `dist/tm99` 保留历史材料。新包不自动包含这些记录、地图、原始传感器录包、授权、底盘标定、ROS 构建或 B1 已部署文件。
+
 ### 4090 上的 RC 避障诊断与三维回放
 
 **RC 闭环范围**　隔离的 ROS 客户端接收仿真车身位姿作为理想里程计，使用模拟雷达回波检查感知、避障、规划与控制。该试验不评价定位精度。输入与结论按 [A4](ARCHITECTURE.md#sensor-evaluation) 分开记录。
@@ -187,7 +200,7 @@ python3 -B -S -m tests.delivery
 
 #### 室外实跑配置全程对照
 
-准备已构建的 RC 环境、[指定实跑会话](simulation/indoor/field_course.py)、对应地图和已获准的 B1 会话。复用下文的 CarMaker 车模、C32 回波仿真、隔离 ROS 节点与回放。入口沿用 `sim indoor`，室外全程通过 `--variant` 选取。只运行仿真，不向底盘下发指令。
+准备已构建的 RC 环境、指定实跑会话（`AutoRacerSim/platforms/carmaker/indoor/field_course.py`）、对应地图和已获准的 B1 会话。复用下文的 CarMaker 车模、C32 回波仿真、隔离 ROS 节点与回放。入口沿用 `sim indoor`，室外全程通过 `--variant` 选取。只运行仿真，不向底盘下发指令。
 
 ```bash
 ./AutoRacer sim indoor --map all --scene all --variant field --seed 20261218
@@ -201,7 +214,7 @@ python3 -B -S -m tests.delivery
 - 视距调整组还会检查偏离原线的唯一通道。连续两排都必须横移超过 0.10 m、且整车可选横向范围最多 0.20 m 时，按一车身内能停车的距离提前减速，当前配置目标约 0.73 m/s。车速表中的更低限速仍有效。真实转角、转向速率、停车距离和预测占用另行检查。
 - 规划器用二次规划在已观测的可行区间内平滑横移。连续单侧缺测时偏向余量较大的一侧。连续从同侧绕浅障时减少额外横移。下一段已观测为空闲时可以提前规划回线。未知格与占用格都禁止驶入。粗采样的附加误差余量导致制动圆弧检查失败时，可在剩余时间内沿同一条圆弧加密复验，仍保留整车 0.10 m 保护范围、延迟行程和停车余量。
 - Wangu 与 Site2 均保留原地图和原路线边界。Wangu 每侧 0.50 m，历史 `field-width` 试验排除在本轮运行与验收之外。`field-hold` 从 `field-preview` 出发，仅在仿真车模收到延迟后的停车请求且速度绝对值不超过 0.001 m/s 时，增加纵向位置反馈。重新请求行驶即释放。不裁剪反馈读数，不改变倒车拒绝条件。执行器未经实测，不能用于实车。
-- `--scene all` 依次跑原地图 `clear` 和静态加障 `random`。按[随机种子分段摆位](simulation/indoor/outdoor.py)，Wangu 6 处、Site2 26 处，锥桶和箱子各半。起步前完成摆放，剔除没有几何绕行空间的候选。没有横穿、突然切入或封路。保留原地图立面和全部急停保护。几何筛选不保证感知、控制或整车通过。
+- `--scene all` 依次跑原地图 `clear` 和静态加障 `random`。按随机种子分段摆位（`AutoRacerSim/platforms/carmaker/indoor/outdoor.py`），Wangu 6 处、Site2 26 处，锥桶和箱子各半。起步前完成摆放，剔除没有几何绕行空间的候选。没有横穿、突然切入或封路。保留原地图立面和全部急停保护。几何筛选不保证感知、控制或整车通过。
 - 仿真中的避障节点持续接收局部占用和主路线。地图立面参与碰撞检查，新增回波按扫描时间跟踪，首次出现和短暂失观时都保留运动不确定性。斜掠箱角的单点要有连续可见的同一表面、相符的射线几何且无独立运动匹配，才能并入已有观测。关联可使用当前帧的共同点，判静止仍至少需要 0.50 s。
 - 室外视距调整组用持续可见部分在射线横向的投影宽度核对斜面。早期固定单点必须与同一边角逐次对上。它移出原格时先保留独立观测。对于沿同一侧面前后跳动的单点，需要稳定表面、至少四次共同观测、深度折返并重访原格，才能重新关联。先前轨迹继续预测至原期限。多个目标争用同一次观测时，持续可见的表面不能被当作孤立点的速度更新。
 - 如果相邻观测都掠过同一固定边缘，单点沿射线跳过一格对角线以上，就降低测距对速度估计的权重。判断是否掠过同一边缘时，计入该距离上相邻两束光的横向间隔。下一对观测仍需通过相同的几何检查，最多再沿用一次该测距不确定性。横向观测保留原精度，按最大方向的不确定性检查碰撞。连续两次位移符合相同速度时恢复正常权重。仅有一次深度跳变时，真实接近也可能暂时被低估。上述依赖雷达视角的处理仅在隔离的 `--preview-test` 试验中启用。
@@ -225,11 +238,11 @@ python3 -B -S -m tests.delivery
 ./AutoRacer sim indoor --variant tracking --window 5 --scene side
 ```
 
-- `--map all` 依次选择 Indoor v2_1、Wangu 和学校 Site2。单图默认 v2_1，仍可选 v2。`--scene` 默认空路 `clear`，所有名称见 `./AutoRacer sim indoor --help` 和[摆位定义](simulation/indoor/scenes.py)。`all` 共 30 项，含相同左侧单箱的复测。摆位沿各地图参考线取里程与左右偏移，不假定三处的转弯位置、路宽相同。
+- `--map all` 依次选择 Indoor v2_1、Wangu 和学校 Site2。单图默认 v2_1，仍可选 v2。`--scene` 默认空路 `clear`，所有名称见 `./AutoRacer sim indoor --help` 和摆位定义（`AutoRacerSim/platforms/carmaker/indoor/scenes.py`）。`all` 共 30 项，含相同左侧单箱的复测。摆位沿各地图参考线取里程与左右偏移，不假定三处的转弯位置、路宽相同。
 - `--distance 5|10|20|30|35` 指目标路线里程。弯道组从约 7.5 m 开始，起步前已放置障碍，默认目标 20 m。其他组从室内约 0.8 m 或室外 0 m 开始，前进约 0.5 m 后加入障碍，默认目标 10 m。故障、停留等会提前结束。到达后结束采样，不验证终点制动或整圈。
 - `--window stock|3|5|7` 调整临时 MPC 配置的两个曲率平滑参数，默认沿用 15。默认 `local` 以室内栅格半宽 6 m 设置主规划前视，避障视距仍为 4.5 m。`restart` 在此基础上，沿参考线左右各一个车宽按半格加密横向采样，试验完整通道中跟随和绕行的低速起步。若首次规划已经需要绕行，隔离的 `restart` 和 `tracking` 试验也接受通过整条轨迹与动态检查的正速绕行参考。`tracking` 再试验最短预测长度 2 m、横向偏差与终端横向偏差权重各 20。均不写回实车配置。
-- B1 在独立临时目录用 CarMaker 15.1 计算平地车身运动。外部输入为本机 `data/references/carmaker-rc/{Vehicle,Tire}`，取自 B1 的 `release-b450b1ad5fd98106` 内同名 GhostRabbit 车模与轮胎，按[摘要](simulation/indoor/plant.py)核验。仿真用[RC 指令转换和暂定执行器模型](simulation/indoor/driver.cpp)，通用动力总成空挡，纵向外力延迟 0.17 s、响应时间 0.04 s。轮胎、驱动及制动尚未标定。
-- 本机每 50 ms 取仿真位姿，在[雷达模型](simulation/indoor/lidar.py)里用经核验的 PCD 切片估计地面及立面，叠加场景几何，模拟 360°、1440 个方位、32 线、8 m 范围的遮挡回波。模拟采用平地、等间距仰角和瞬时扫描，未标定实物 C32 的发射时序、噪声或丢包。没有接相机和定位算法。近场仅在下射回波支持下补充通视区，假定障碍落地且至少与传感器等高，不能验证低矮物体。
+- B1 在独立临时目录用 CarMaker 15.1 计算平地车身运动。外部输入为本机 `data/references/carmaker-rc/{Vehicle,Tire}`，取自 B1 的 `release-b450b1ad5fd98106` 内同名 GhostRabbit 车模与轮胎，按摘要（`AutoRacerSim/platforms/carmaker/indoor/plant.py`）核验。仿真用RC 指令转换和暂定执行器模型（`AutoRacerSim/platforms/carmaker/indoor/driver.cpp`），通用动力总成空挡，纵向外力延迟 0.17 s、响应时间 0.04 s。轮胎、驱动及制动尚未标定。
+- 本机每 50 ms 取仿真位姿，在雷达模型（`AutoRacerSim/platforms/carmaker/indoor/lidar.py`）里用经核验的 PCD 切片估计地面及立面，叠加场景几何，模拟 360°、1440 个方位、32 线、8 m 范围的遮挡回波。模拟采用平地、等间距仰角和瞬时扫描，未标定实物 C32 的发射时序、噪声或丢包。没有接相机和定位算法。近场仅在下射回波支持下补充通视区，假定障碍落地且至少与传感器等高，不能验证低矮物体。
 - 本机隔离调用正式地面分割、雷达可见性和时序栅格算法，按地图走廊限制可行区。已登记的背景占用参与避障，动态跟踪不重复接收背景。场景坐标仅用于生成回波和独立评分。ROS 节点运行规划、跟踪、避障、MPC 与门控，最终指令回传给车身。室外临时配置只在隔离试验中生成。Wangu 路线清单的输入合同、发布清单、点云元数据三项摘要与本机不符，仅允许固定版本的仿真配对，不据此认定配准合格。
 - 在 `dist/indoor/<编号>/` 查看 `report.json`、`trace.jsonl` 与 `inputs.json`。非零退出表示未通过或试验中断。实车配置的 0.5 m/s 约束下发指令。为比较试验版本，这里另按物理计算步统计模拟车速峰值与超过 0.5 m/s 的累计时间，保守地把任何超出记为本次诊断未通过。每 50 ms 独立检查整车外廓及 0.10 m 余量。侧箱须绕过并回到路线左右 0.10 m 内，中央箱及封路须在正常控制下停车至少 5 s，车头余量至少 0.30 m。故障停车、输入过期、触及余量都不能通过。这里只评估虚拟路段，完整验收见[试验组](ROADMAP.md#avoidance-simulation)。
 - 有障碍场景还要求至少两帧观测占用与摆位重合，出现地面分割无效帧即失败。统计重合只用于事后核对，不能证明每个障碍都已检出。单次打开 `replay.html`。批量结果在 `dist/indoor/c32-<编号>/`，`runs.jsonl` 每次试验结束时追加一行。跨电脑只需复制 `CarMaker-C32.zip`，解压后用新版 Chrome 或 Edge 打开 `index.html`。本机可直接打开 `replays/index.html`。三维画面按帧显示 1/5 的回波，感知使用全帧。红点表示落在当前观测占用格内的回波，不区分墙、行人或箱子。黄虚线为原路线，绿线为规划，紫线为模拟车身轨迹。
@@ -238,7 +251,7 @@ python3 -B -S -m tests.delivery
 
 #### PIX Hooke 车身试验
 
-`OPENBLAS_NUM_THREADS=1 ./AutoRacer sim pix prepare` 在本机检查路线、计时门和道路边界，默认按 60 km/h 准备。系统 Python 需要 NumPy、SciPy。外部输入在 `data/references/hooke/`，包括 `TM99-b450b1ad5fd98106/{course.csv,road_extents.csv,manifest.json}` 和[清华分支资料](ROADMAP.md#hooke-evidence)。60 档另需下文传感器闭环的冻结路线和 TM99-Track-v1.0 路面资产。[路线模块](simulation/carmaker/pix_course.py)核对摘要并按里程约束和刚体变换配准。清华文件仅提供平面轨迹和期望速度。不能用适配结果推断清华决赛轨迹和控制器表现。
+`OPENBLAS_NUM_THREADS=1 ./AutoRacer sim pix prepare` 在本机检查路线、计时门和道路边界，默认按 60 km/h 准备。系统 Python 需要 NumPy、SciPy。外部输入在 `data/references/hooke/`，包括 `TM99-b450b1ad5fd98106/{course.csv,road_extents.csv,manifest.json}` 和[清华分支资料](ROADMAP.md#hooke-evidence)。60 档另需下文传感器闭环的冻结路线和 TM99-Track-v1.0 路面资产。路线模块（`AutoRacerSim/platforms/carmaker/pix_course.py`）核对摘要并按里程约束和刚体变换配准。清华文件仅提供平面轨迹和期望速度。不能用适配结果推断清华决赛轨迹和控制器表现。
 
 **60 km/h 路线对照**　`OPENBLAS_NUM_THREADS=1 ./AutoRacer sim pix compare` 顺序执行 `sensors --case pace` 和 `sensors --case pace-thu`。均使用当前可变宽度物理路面、重载低附着、种子 452、相同定位和控制器。对照计划、结果和两趟编号在 `compare-series-*/` 下。未全部通过时，已跑完的用时仅供诊断。两趟均完赛时可打开 `TM99-60.html` 查看逐段差、仿真实际走线、速度与控制量。单趟可独立复验。
 
@@ -286,9 +299,9 @@ python3 -B -S -m tests.delivery
 
 结果位于 `dist/tm99/pix/<模式>-series-*/`。计划、输入摘要、试验编号和量化结果分别见 `plan.json`、`runs.txt` 及 `summary.json`。全程试验的 `report.html` 可单独复制到其他电脑，点选各行及路段查看速度、余量和轮载异常。每趟原始状态在同级试验目录的 `states.txt`。完整执行且筛查未通过返回 1，缺输入或运行错误返回 2。中止样本保留，缺失全程计时。禁止把门间用时作为赛方成绩。
 
-[车模](simulation/carmaker/pix_vehicle.py)按手册与 PIXKIT 的轴距、轮距、轮径和外廓建立，假设前后悬相同。轮毂扭矩在车轮上施加，由 CarMaker 计算轮胎与车身运动。0–30 km/h 仅拟合 450 kg 版本的单个时间点。四轮电机参数给出上界，试验请求最高为峰值扭矩的 44.2%。重心、惯量、线性悬架、MF52 示例胎、液压制动、转向分配与时间常数均为试验假设。使用车身真值和专用试验控制器，参考点为前后轴中点。无传感器、ROS 运行链、避障或实车执行。实车及默认部署状态不变。
+车模（`AutoRacerSim/platforms/carmaker/pix_vehicle.py`）按手册与 PIXKIT 的轴距、轮距、轮径和外廓建立，假设前后悬相同。轮毂扭矩在车轮上施加，由 CarMaker 计算轮胎与车身运动。0–30 km/h 仅拟合 450 kg 版本的单个时间点。四轮电机参数给出上界，试验请求最高为峰值扭矩的 44.2%。重心、惯量、线性悬架、MF52 示例胎、液压制动、转向分配与时间常数均为试验假设。使用车身真值和专用试验控制器，参考点为前后轴中点。无传感器、ROS 运行链、避障或实车执行。实车及默认部署状态不变。
 
-[筛查](simulation/carmaker/pix_score.py)逐帧核查 50 Hz 时钟、三维道路进度、车身边界、速度与终点停车。全程要求终点 1 m 内且最后 1 s 速度绝对值低于 0.05 m/s、最小余量 ≥0.20 m、峰速 ≤15.5 m/s、峰值航向误差 ≤8°、稳态速度误差 ≤1 m/s。每个积分步累计任一轮垂向力 ≤1 N 的时长，出现即标记待查。该规则是独立诊断，不能据此判定实车抬轮。每个工况单次取样，配置变化与历史结果分开。
+筛查（`AutoRacerSim/platforms/carmaker/pix_score.py`）逐帧核查 50 Hz 时钟、三维道路进度、车身边界、速度与终点停车。全程要求终点 1 m 内且最后 1 s 速度绝对值低于 0.05 m/s、最小余量 ≥0.20 m、峰速 ≤15.5 m/s、峰值航向误差 ≤8°、稳态速度误差 ≤1 m/s。每个积分步累计任一轮垂向力 ≤1 N 的时长，出现即标记待查。该规则是独立诊断，不能据此判定实车抬轮。每个工况单次取样，配置变化与历史结果分开。
 
 <a id="tm99-research"></a>
 #### 天门山竞速研究
@@ -359,8 +372,8 @@ V=dist/tm99/pix/visual-map-mp9VOijO
 
 **天门山 GNSS 接收机试验**　输入为上下坡 PP7 原始 DB3、`robust-20261220/` 的位姿与对齐数据，以及归档 `localization-series-karhzrpt/` 的路线、路面、车模、匹配残差与重载低附着运动。核验数据库内 PP7 消息与冻结输入摘要。输出在 `dist/tm99/pix/gnss-series-*/`。可单独复制 `report.html`，按里程查看信号质量与停车请求。程序返回 1 时，查看 `summary.json`，区分 `receiver_checks_passed` 和 `candidate_passed`。
 
-- [接收机工况](simulation/carmaker/pix_gnss.py) 按同一条下坡里程轴分别投影上、下坡的 INSPVAX、BESTPOS 和 NavSatFix 质量。按时间戳去重，保留最早到达的报文。负时间差计数并截到零。按种子循环移位实测间隔与时延序列，时延向上取整到 20 ms。时间序列与空间退化分别重放，不能用一次采集预测未来卫星可用性。
-- [接收机模型](simulation/carmaker/pix_gnss.h) 在当前模拟车身参考点生成 XY。用一阶高斯–马尔可夫过程模拟相关误差，推算期间从上个解算位置积分运动量。固定解误差尺度 3.2 cm、其他误差尺度、相关时间 1.6 s、恢复 1 s 和随机偏移为试验假设。未标定 Hooke 实际天线、安装偏移、卫星传播和射频链路。推算报文可能仍有坐标。两组均拒绝无解、乱序和超过 160 ms 的观测，筛选组还要求采集时为稳定固定解。质量标志模拟接收机报告，未确认实车接口能直接提供相同语义。
+- 接收机工况（`AutoRacerSim/platforms/carmaker/pix_gnss.py`） 按同一条下坡里程轴分别投影上、下坡的 INSPVAX、BESTPOS 和 NavSatFix 质量。按时间戳去重，保留最早到达的报文。负时间差计数并截到零。按种子循环移位实测间隔与时延序列，时延向上取整到 20 ms。时间序列与空间退化分别重放，不能用一次采集预测未来卫星可用性。
+- 接收机模型（`AutoRacerSim/platforms/carmaker/pix_gnss.h`） 在当前模拟车身参考点生成 XY。用一阶高斯–马尔可夫过程模拟相关误差，推算期间从上个解算位置积分运动量。固定解误差尺度 3.2 cm、其他误差尺度、相关时间 1.6 s、恢复 1 s 和随机偏移为试验假设。未标定 Hooke 实际天线、安装偏移、卫星传播和射频链路。推算报文可能仍有坐标。两组均拒绝无解、乱序和超过 160 ms 的观测，筛选组还要求采集时为稳定固定解。质量标志模拟接收机报告，未确认实车接口能直接提供相同语义。
 - 本机以相同 GNSS 和匹配输入比较两种策略。按 0.32 s 原保护时限判断停车请求，仅统计至首次停车请求或末帧的误差。后续仍生成观测以复核整段时序。固定 5 Hz、只加时延、只加间隔变化三组用于归因。保留归档点云的匹配缺口。闭环另验停稳、车身余量、跟踪与用时，沿用[仿真验收](ROADMAP.md#simulation)。
 
 **原始录包回放细节**　下列要求适用于 `sensor-replay`。缺项时停止，不回退到历史位姿。
@@ -388,7 +401,7 @@ V=dist/tm99/pix/visual-map-mp9VOijO
 
 查看 `summary.json` 的整组判定及未完成项、`clock-audit.json` 的补充观测依据和 `edge-holdout.json` 的路肩复核。复制 `report.html` 或 `TM99-3D.html` 即可独立查看。复核时在本仓用 `simulation.carmaker.pix_performance.review` 读取可写的试验目录，重新生成输入并按原始遥测评分。评分会更新该次试验的派生指标，保留冻结目录和原始遥测。
 
-`./AutoRacer sim pix methods` 在同一仿真车、原下坡、局部避障关闭的前提下，运行 8 个配置各 2 趟。`./AutoRacer sim pix holdout` 用 1 趟基准复现学习输入，再用冻结的 4 个配置各跑 3 种新工况。额外需要 `TM99-b450b1ad5fd98106/` 下原始下坡 rd5，摘要见 [车模定义](simulation/carmaker/pix_vehicle.py)。沿用本节 B1 隔离和授权范围。两组均为独立的研究试验。测试方法没有直接接入实车、ROS 或 Plan 5。
+`./AutoRacer sim pix methods` 在同一仿真车、原下坡、局部避障关闭的前提下，运行 8 个配置各 2 趟。`./AutoRacer sim pix holdout` 用 1 趟基准复现学习输入，再用冻结的 4 个配置各跑 3 种新工况。额外需要 `TM99-b450b1ad5fd98106/` 下原始下坡 rd5，摘要见 车模定义（`AutoRacerSim/platforms/carmaker/pix_vehicle.py`）。沿用本节 B1 隔离和授权范围。两组均为独立的研究试验。测试方法没有直接接入实车、ROS 或 Plan 5。
 
 | 公开资料 | 在本仓复验的部分 | 缺失输入及差异 |
 |---|---|---|
@@ -399,11 +412,11 @@ V=dist/tm99/pix/visual-map-mp9VOijO
 | F1TENTH [ForzaETH MAP](https://arxiv.org/html/2403.11784v1) | `map` 把几何引导需要的向心加速度和速度送入双线性转向查表 | 20 格转向修正表由本车仿真稳态片段拟合，无实测稳态扫角 |
 | Stanford [Kapania 与 Gerdes](https://arxiv.org/pdf/1902.00611) | `learn` 在预测控制上叠加一次沿里程低通滤波的比例微分迭代学习，修正曲率不超过 0.009 /m | 仅适用于同一条参考线。没有用留出车拟合或把该方法当成跨赛道模型 |
 
-训练只取第一趟 `nominal/predict`，允许诊断轮载异常，必须全程停稳。重算检查训练文件摘要、五列参考中前四列与对照相同、第五列可由该趟重建、转向查表值及实际编译开关。坡度和限制取自 [规划模块](simulation/carmaker/pix_course.py)。[控制器](simulation/carmaker/pix_driver.cpp)使用仿真位姿、车速、横摆角速度。留出 C 额外施加连续正弦横偏及航向偏差，评分仍读原始状态。
+训练只取第一趟 `nominal/predict`，允许诊断轮载异常，必须全程停稳。重算检查训练文件摘要、五列参考中前四列与对照相同、第五列可由该趟重建、转向查表值及实际编译开关。坡度和限制取自 规划模块（`AutoRacerSim/platforms/carmaker/pix_course.py`）。控制器（`AutoRacerSim/platforms/carmaker/pix_driver.cpp`）使用仿真位姿、车速、横摆角速度。留出 C 额外施加连续正弦横偏及航向偏差，评分仍读原始状态。
 
 `interp`、`interp_learn` 分别对应 `predict`、`learn`，唯一区别是接触面。原生模式使用 CarMaker 的轮胎接触计算。连续横断面模式读取经校验的同一份 rd5，在 42,663 个原始三维顶点处按半轴距尺度估计切线，以横断面插值计算接触点高度与法向，未更改宽度、车身、摩擦系数或轮载判据。它改变了车轮下方的局部路形，只作模型敏感性试验。四轮调用次数、高差与异常瞬间记录在各趟 `errors.txt`。原生模式每毫秒接触点高度变化超过 3 mm 才记峰值，轮载仍每毫秒检查。
 
-报告用整段仿真时间（含起步和停车等待）及共同计时门间时间分别对照 970.838 s。两者都过线且原生筛查全部通过才计入 `native_goal`。全程及门间时间不能折算为正式比赛成绩。[定位对照](simulation/carmaker/pix_registration.py)每秒独立抽一帧，用三维边界生成带噪观测，稀疏组取 12 m 内约 30% 的点，约 12% 叠加离群噪声。三种配准都拒绝平面距离超过 0.85 m 的对应点。报告横向、纵向和航向误差，未接入驾驶闭环。
+报告用整段仿真时间（含起步和停车等待）及共同计时门间时间分别对照 970.838 s。两者都过线且原生筛查全部通过才计入 `native_goal`。全程及门间时间不能折算为正式比赛成绩。定位对照（`AutoRacerSim/platforms/carmaker/pix_registration.py`）每秒独立抽一帧，用三维边界生成带噪观测，稀疏组取 12 m 内约 30% 的点，约 12% 叠加离群噪声。三种配准都拒绝平面距离超过 0.85 m 的对应点。报告横向、纵向和航向误差，未接入驾驶闭环。
 
 #### Plan 5 全链
 
@@ -419,7 +432,7 @@ V=dist/tm99/pix/visual-map-mp9VOijO
 
 同一后端支持 `./AutoRacer sim status` 查询最近任务，`sim start fusion --profile cap10 --scope smoke` 新建短测，`sim stop 任务编号` 停止，`sim fetch 任务编号` 取回指定结果。命令 `./AutoRacer run --config missions/tm99.json --ticket 任务编号` 允许自定 32 位小写十六进制编号。同编号只复用原部署与原配置的同一次尝试。断线先按原编号取回，禁止直接换号重发。状态查询和取回会校验并导入终态报告。任务保存在服务器运行目录的 `managed/<任务编号>/`，本机脱敏快照和任务记录在 `dist/tm99/`、`dist/tm99/attempts/`。报告按任务、配置、原始摘要和会话核对，短测与不同限速的结果不配对。非托管的历史会话单独保存，不覆盖托管快照。
 
-**构建部署内容**　在本仓执行 `python3 -B -S scripts/pack_plan5.py /tmp/autoracer-plan5-new`，目标必须不存在。输出摘要应与 [适配器](autoracer/plan5.py) 中的 `BUNDLE` 一致。服务器在 `/srv/zjs-dev/runtime/autoracer-20261216/` 下按 `release-<摘要前16位>` 保存独立部署。启动前本机重建并核对版本，远端核验部署内容。源码变化后不会自动沿用旧包。本轮精简改动了 Hooke2 编译输入。旧部署的二进制复用检查会拒绝该版本。须先在目标环境重建或重新核验二进制依赖，获准后在空闲时执行 `./AutoRacer sim stage --expect 完整部署包摘要`。仅适用预先核实的 B1 环境，检查源版本、允许变化的文件、运行资产及锁，新目录校验后原子就位。保留旧版本，SDK、场景、许可不进入源码包。容器内 `/opt/ipg/.../autoracer_hooke` 是 CarMaker 约定的挂载名称，内容来自独立部署。运行身份由 `source.sha256` 确认，不在服务器维护 Git 分支。
+**构建部署内容**　在 AutoRacerSim 执行 `./AutoRacerSim carmaker verify`，在临时目录复建并比对。输出摘要应与 [适配器](autoracer/plan5.py) 中的 `BUNDLE` 一致。服务器在 `/srv/zjs-dev/runtime/autoracer-20261216/` 下按 `release-<摘要前16位>` 保存独立部署。启动前本机重建并核对版本，远端核验部署内容。源码变化后不会自动沿用旧包。本轮精简改动了 Hooke2 编译输入。旧部署的二进制复用检查会拒绝该版本。须先在目标环境重建或重新核验二进制依赖，获准后在空闲时执行 `./AutoRacer sim stage --expect 完整部署包摘要`。仅适用预先核实的 B1 环境，检查源版本、允许变化的文件、运行资产及锁，新目录校验后原子就位。保留旧版本，SDK、场景、许可不进入源码包。容器内 `/opt/ipg/.../autoracer_hooke` 是 CarMaker 约定的挂载名称，内容来自独立部署。运行身份由 `source.sha256` 确认，不在服务器维护 Git 分支。
 
 <a id="build"></a>
 ### 本机构建
@@ -496,7 +509,7 @@ V=dist/tm99/pix/visual-map-mp9VOijO
 | 核心和平台 | [导入时的 SHA-256](migration.sha256) · [车辆参数](autoracer/vehicles.py) · [历史核查](autoracer/integration.py) · `src/core/`、`src/platform/`。来自含本地修改的工作树，保留原始版本差异 |
 | 车辆与算法 | [统一终端](autoracer/console.py) · [RC 适配](scripts/lib/rc/) · [Hooke2](src/platform/hooke2/) · [核心](src/core/) |
 | 生产配置与资产 | `courses/`、`maps/`、`src/platform/rc/autoracer_rc_bringup/config/rc/`。地图、录制数据、凭据和构建产物独立管理，禁止跟随数据中的外部路径 |
-| 仿真 | [部署打包](scripts/pack_plan5.py) · [工程](simulation/plan5/project/) · [启动适配](simulation/plan5/host/)。ROS 2、CarMaker、原生许可、平台二进制和大型场景资源由目标环境提供 |
+| 仿真 | 部署打包（`AutoRacerSim/scripts/pack_plan5.py`） · 工程（`AutoRacerSim/platforms/carmaker/plan5/project/`） · 启动适配（`AutoRacerSim/platforms/carmaker/plan5/host/`）。ROS 2、CarMaker、原生许可、平台二进制和大型场景资源由目标环境提供 |
 | 数据与工具 | `data/episodes/`、`data/mapping/`、`tools/dynamics/`、`tools/mapping/`。支持历史回放的数据副本不含原始控制台日志 |
 
 

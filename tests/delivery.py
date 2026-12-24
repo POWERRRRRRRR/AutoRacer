@@ -19,7 +19,7 @@ MODULES = (
     "__init__ __main__ assets bag campaign common compose console console_tools terminal episode experiments field integration jobs lifecycle mission operations rc rc_runtime "
     "pipeline plan5 queue replay research research_probes routes simulation source studio tm99 trajectory tuning turn vehicles"
 ).split()
-TESTS = "__init__ delivery test_analysis test_console test_console_tools test_delivery test_field test_handoff test_headless test_jobs test_lifecycle test_mission test_operations test_platform test_preview test_repository test_research test_simulation test_tm99 verify verify_chain verify_console verify_localization verify_ros".split()
+TESTS = "__init__ delivery test_analysis test_console test_console_tools test_delivery test_field test_handoff test_headless test_jobs test_lifecycle test_mission test_operations test_platform test_preview test_repository test_research test_tm99 rc_fixture ros_isolation verify verify_chain verify_console verify_localization verify_ros".split()
 PLATFORM = sorted(
     ["autoracer/" + s + ".py" for s in MODULES]
     + ["tests/" + s + ".py" for s in TESTS]

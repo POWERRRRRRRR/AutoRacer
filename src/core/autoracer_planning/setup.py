@@ -12,6 +12,7 @@ setup(
         (f"share/{package_name}/launch", ["launch/fixed_course_planning.launch.py"]),
     ],
     install_requires=["setuptools"],
+    extras_require={"racing": ["numpy", "scipy"]},
     tests_require=["pytest"],
     zip_safe=True,
     maintainer="Autoracer Team",

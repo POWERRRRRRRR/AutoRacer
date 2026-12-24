@@ -7,7 +7,7 @@
 <a id="layers"></a>
 ## A1　谁可以依赖谁
 
-**源码边界**　`src/core/` 持有传统驾驶核心，`src/platform/{rc,hooke2}/` 实现车辆相关功能，`autoracer/` 持有任务编排与评价，`scripts/` 只提供构建工具与平台适配实现，`simulation/plan5/` 放仿真桥接与诊断。驾驶控制链和执行权只由正式 Runtime 与 Gate 监督，禁止界面或研究模块另建控制链。
+**源码边界**　`src/core/` 持有传统驾驶核心，`src/platform/{rc,hooke2}/` 实现车辆相关功能，`autoracer/` 持有任务编排与评价，`scripts/` 只提供构建工具与平台适配实现，独立项目 `AutoRacerSim` 负责仿真桥接与诊断。驾驶控制链和执行权只由正式 Runtime 与 Gate 监督，禁止界面或研究模块另建控制链。
 
 <a id="orchestration"></a>
 ### 任务编排与迁移边界
@@ -32,9 +32,13 @@
 
 **其他环境**　[回放](autoracer/replay.py)在预检和执行时使用同一套封存与用途规则。[仿真网关](autoracer/simulation.py)复核本地包，远端再校验部署与配置。
 
-**部署边界**　Plan 5 使用本仓 Core 和 Hooke2 源文件。[打包器](scripts/pack_plan5.py) 逐字节复制产品代码，仿真差异在场景配置、传感器适配和外部运行资产中表达。启动前核对本地包与目标版本，再核对远端清单、入口可执行性和额外源码。版本不一致时拒绝启动，仍可停止已有任务和读取对应的历史结果。已测版本保留在独立部署目录，不得从中回拷代码覆盖产品。
+**部署边界**　AutoRacer 是驾驶源码唯一维护位置。独立 Git 项目 AutoRacerSim 按 `platforms/carmaker`、`platforms/carla` 管理模拟器适配。两仓之间只传有摘要的显式发行包，车端构建、ROS 节点和离线复验不需要 Sim。Sim 按内容摘要创建隔离目录，运行时不解析同级源码仓。产品终端可以调用经绑定的独立安装。按[安装说明](README.md#sim-install)复建。大体积地图、场景和底盘标定单独供应。
 
-[诊断部署](scripts/stage_plan5.py)从本仓重建，核对指定版本、目标主机、已有清单与允许差异。持有部署和实验互斥锁才可安装。独立目录完成核验后再就位，私有资产留在目标机。仿真编号绑定部署和配置，网络异常时只自动重试查询。原始快照不变，新增的计龄说明单独绑定原记录摘要。
+**竞速算法归属**　`autoracer_planning.racing` 负责赛线、可行走廊和速度包络，`course_geometry` 与 `speed_constraints` 负责路线修复及加减速、转向和加加速度约束，`autoracer_localization.initialization` 检查初始化观测，`autoracer_localization.online` 负责逐拍测量处理，`autoracer_localization/selection.hpp` 负责观测选择。`autoracer_control/feedback.hpp` 和 `tracking.hpp` 提供传感器反馈与轨迹跟踪。传感器闭环只向驾驶端提供测量、配置量和冻结路线，车辆真值由场景生成和独立评分使用。历史理想反馈诊断保留独立标识。移植组件不改变实车默认控制器和发车权限。给 RC、Hooke、仿真选择同一实现仍须按角色接口、目标硬件、失效保护逐项验收。
+
+**取舍**　原来同仓便于同步，代价是安装车端也需要仿真目录。分仓后要同时保存产品包与 Sim 发行摘要。变更涉及命令行、验证、部署和离线报告。回退时从 `a6d47d9` 单独检出原工程，不混配旧工具与新包，不清除实验记录。
+
+诊断部署（`AutoRacerSim/scripts/stage_plan5.py`）从已安装的产品与模拟器版本组合重建，核对指定版本、目标主机、已有清单与允许差异。持有部署和实验互斥锁才可安装。独立目录完成核验后再就位，私有资产留在目标机。仿真编号绑定部署和配置，网络异常时只自动重试查询。原始快照不变，新增的计龄说明单独绑定原记录摘要。
 
 ```text
 离线   已封存记录 → 时间对齐与观测 → 候选策略 A / B → 输出记录 → 同口径评价

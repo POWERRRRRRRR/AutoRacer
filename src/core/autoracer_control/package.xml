@@ -3,11 +3,12 @@
 <package format="3">
   <name>autoracer_control</name>
   <version>0.1.0</version>
-  <description>Autoware MPC/PID controller launch and race configuration.</description>
+  <description>Autoware MPC/PID launch and reusable trajectory tracking and sensor feedback.</description>
   <maintainer email="autoracer@example.com">Autoracer Team</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>autoracer_localization</depend>
 
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>autoware_mpc_lateral_controller</exec_depend>
@@ -16,6 +17,7 @@
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
 
+  <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
 

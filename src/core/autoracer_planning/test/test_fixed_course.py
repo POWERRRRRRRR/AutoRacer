@@ -18,6 +18,7 @@ from autoracer_planning.fixed_course import (
     holdout_errors,
     load_course_asset,
     load_course_csv,
+    load_progress_states,
     sha256_file,
     validate_course_map_contract,
     write_course_csv,
@@ -179,7 +180,9 @@ def test_road_extents_create_conservative_functional_boundaries():
         for index in range(2)
     ]
 
-    bounded, metrics = apply_road_extents(samples, extents, CourseBuildConfig())
+    with pytest.raises(ValueError, match="vehicle width"):
+        apply_road_extents(samples, extents, CourseBuildConfig())
+    bounded, metrics = apply_road_extents(samples, extents, CourseBuildConfig(vehicle_width_m=1.801))
 
     assert bounded[0].left_offset == pytest.approx(1.2)
     assert bounded[0].right_offset == pytest.approx(1.45)
@@ -203,7 +206,7 @@ def test_road_corridor_centering_moves_away_from_narrow_edge_without_inventing_w
         for index in range(5)
     ]
     config = replace(
-        CourseBuildConfig(),
+        CourseBuildConfig(vehicle_width_m=1.801),
         road_corridor_centering_max_shift_m=0.2,
         road_corridor_centering_smoothing_radius=0,
         road_corridor_centering_max_step_m=0.2,
@@ -269,6 +272,19 @@ def _write_progress(path: Path):
             writer.writerow((index, index, 0.0, index, 1.0, 1, 1, index, 0.0))
 
 
+def test_recording_and_archive_progress_have_one_clock(tmp_path):
+    path = tmp_path / "progress.csv"
+    _write_progress(path)
+    archived = load_progress_states(path)
+    rows = path.read_text().replace("sim_time", "stamp").replace("roadeval_ok", "boundary_ok")
+    path.write_text(rows)
+    assert load_progress_states(path) == archived
+    for header in ("stamp,sim_time", "sim_time", "stamp,stamp"):
+        path.write_text(rows.replace("stamp", header))
+        with pytest.raises(ValueError, match="route progress"):
+            load_progress_states(path)
+
+
 def test_build_asset_uses_continuous_gt_and_independent_holdout(tmp_path):
     build_dir = tmp_path / "build"
     holdout_dir = tmp_path / "holdout"
@@ -317,14 +333,29 @@ def test_build_asset_uses_continuous_gt_and_independent_holdout(tmp_path):
     )
     config = CourseBuildConfig(
         map_id="test_map",
-        carmaker_route_length_m=10.0,
+        route_id="test_route",
+        route_length_m=10.0,
+        vehicle_width_m=1.801,
         sample_interval_m=0.5,
         max_smoothing_offset_m=0.01,
         holdout_p95_limit_m=0.2,
         holdout_max_limit_m=0.2,
-        require_roadeval_boundaries=False,
+        require_road_boundaries=False,
     )
     preview = tmp_path / "course_preview"
+    for bad in (
+        replace(config, route_id=""),
+        replace(config, route_length_m=0),
+        replace(config, route_length_m=math.nan),
+        replace(config, vehicle_width_m=0),
+        replace(config, vehicle_width_m=math.nan),
+        replace(config, boundary_contract="unsupported"),
+        replace(config, require_road_boundaries=True),
+    ):
+        with pytest.raises(ValueError):
+            build_asset(build_vehicle, build_progress, holdout_vehicle, holdout_progress,
+                        testrun, map_path, preview, bad)
+        assert not preview.exists()
     build_asset(
         build_vehicle,
         build_progress,
@@ -338,6 +369,9 @@ def test_build_asset_uses_continuous_gt_and_independent_holdout(tmp_path):
     preview_manifest, preview_samples = load_course_asset(preview)
     assert preview_manifest["validation"]["runtime_contract"] == "fixed_route_v1"
     assert "road_extents.csv" not in preview_manifest["assets"]
+    assert "road_eval_evidence" not in preview_manifest["geometry"]
+    assert preview_manifest["geometry"]["route_length_m"] == 10.0
+    assert "carmaker_route_length_m" not in preview_manifest["geometry"]
     assert (
         "road_eval_functional_corridor"
         not in preview_manifest["validation"]["checks"]
@@ -373,23 +407,53 @@ def test_build_asset_uses_continuous_gt_and_independent_holdout(tmp_path):
         testrun,
         map_path,
         output,
-        replace(config, require_roadeval_boundaries=True),
+        replace(config, require_road_boundaries=True),
         road_file,
         road_extents,
     )
     loaded_manifest, samples = load_course_asset(output)
 
     assert manifest["validation"]["status"] == "PASS"
-    assert (
-        loaded_manifest["validation"]["runtime_contract"]
-        == "carmaker_road_eval_v1"
-    )
+    assert loaded_manifest["validation"]["runtime_contract"] == "fixed_route_v1"
+    assert loaded_manifest["geometry"]["frame_contract"] == "coordinates in the localization map"
+    assert loaded_manifest["validation"]["checks"]["road_eval_functional_corridor"] is True
     validate_course_map_contract(loaded_manifest, map_path)
     assert loaded_manifest["assets"]["course.csv"]["rows"] == len(samples)
     assert abs(samples[-1].s - 10.0) < 1e-6
     assert samples[-1].target_velocity == 0.0
     assert abs(samples[-1].yaw) < 1e-9
     assert manifest["validation"]["metrics"]["holdout_xy_p95_m"] < 0.11
+
+    legacy_output = tmp_path / "previous_format"
+    legacy = replace(config, require_road_boundaries=True,
+                     boundary_contract="carmaker_road_eval_v1",
+                     frame_contract="recorded frame", road_evidence="verified source")
+    build_asset(build_vehicle, build_progress, holdout_vehicle, holdout_progress,
+                testrun, map_path, legacy_output, legacy, road_file, road_extents)
+    legacy_manifest, legacy_samples = load_course_asset(legacy_output)
+    assert legacy_samples == samples
+    assert legacy_manifest["geometry"]["carmaker_route_length_m"] == 10.0
+    assert legacy_manifest["geometry"]["frame_contract"] == "recorded frame"
+    assert legacy_manifest["geometry"]["road_eval_evidence"] == "verified source"
+    assert legacy_manifest["validation"]["runtime_contract"] == "carmaker_road_eval_v1"
+    manifest_file = legacy_output / "manifest.json"
+    legacy_manifest["validation"].pop("runtime_contract")
+    manifest_file.write_text(json.dumps(legacy_manifest), encoding="ascii")
+    assert load_course_asset(legacy_output)[1] == samples
+
+    # A missing discriminator must never skip legacy corridor checks. The
+    # same obligation applies to a new route that declares measured extents.
+    for root, record in ((legacy_output, legacy_manifest), (output, manifest)):
+        path = root / "manifest.json"
+        record["validation"]["checks"]["road_eval_functional_corridor"] = False
+        path.write_text(json.dumps(record), encoding="ascii")
+        with pytest.raises(ValueError, match="validated road corridor"):
+            load_course_asset(root)
+        record["validation"]["checks"]["road_eval_functional_corridor"] = True
+        record["assets"].pop("road_extents.csv")
+        path.write_text(json.dumps(record), encoding="ascii")
+        with pytest.raises(ValueError, match="validated road corridor"):
+            load_course_asset(root)
 
     (map_path / "input_contract.json").write_text("changed\n", encoding="ascii")
     with pytest.raises(ValueError, match="input_contract.json"):

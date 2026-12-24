@@ -28,7 +28,6 @@ ROUTE_STATE = "/planning/route_state"
 SHADOW = "/planning/avoidance/trajectory"
 REFERENCE = "/planning/avoidance/reference"
 GRIDS = ("/perception/road/local_grid", "/perception/road/obstacle_grid")
-INDOOR_BOXES = {"side": (1, 5, 5), "center": (-6, 0, 6), "wall": (-24, 14, 6)}
 EPSILON = 1e-5
 
 
@@ -59,6 +58,10 @@ from autoracer.rc import materialize
 from autoracer_planning.fixed_course_publisher import course_to_trajectory, load_course_asset
 from autoracer_planning.local_trajectory_planner import LocalTrajectoryPlanner
 from autoracer_rc_adapter.avoidance import Grid, Limits, Obstacle, Planner
+from tests.rc_fixture import (
+    INDOOR_BOXES, OFFSET, Perception, box_mask, contacts, observed_cells,
+    preview_speed, separation, station_and_offset,
+)
 
 LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
@@ -519,10 +522,9 @@ def spacing(course):
     return dict(context.launch_configurations["global_params"])["min_point_distance_m"]
 
 
-def check_indoor_scoring():
-    from simulation.indoor.client import box_mask, contacts
-    from simulation.indoor.lidar import Perception, raster, scan
-    from simulation.indoor.outdoor import observed_cells
+def check_indoor_scoring(scan=None, raster=None):
+    if scan is None:
+        from tests.rc_fixture import reference_scan as scan
     from autoracer_rc_adapter.indoor_contract import CELL_SIZE_M, LOCAL_SHAPE, local_origin
 
     anchor = np.array([-6.1, -16.4])
@@ -556,7 +558,13 @@ def check_indoor_scoring():
     _, obs, lidar = sensor.update(xyz, transform, origin, np.ones(LOCAL_SHAPE, bool), 1., (0., 0., 0.))
     plane = lidar["plane"]
     assert lidar["status"] == "OBSERVED"
-    assert not np.any((obs == 100) & (raster(origin, [near]) > 0))
+    # These fixed test faces enclose cell centres [60, 70) x [-2, 2).
+    # A caller supplying a renderer must agree on the same object footprint.
+    inside = np.zeros_like(box)
+    inside[118:122, 180:190] = True
+    if raster is not None:
+        np.testing.assert_array_equal(inside, raster(origin, [near]) > 0)
+    assert not np.any((obs == 100) & inside)
 
     def counts(groups, current=obs, floor=plane):
         return observed_cells(groups, sensor.projector, floor, transform, origin, current)
@@ -593,8 +601,6 @@ def configure_restart_test(planner):
 
 
 def configure_outdoor_test(planner, terminal=None):
-    from simulation.indoor.field_course import preview_speed
-
     # One command cycle plus a full solver budget before replanning. Never
     # shorten the independent stop, trajectory timing or footprint checks.
     c = planner.limits
@@ -615,7 +621,6 @@ def check_outdoor_comparison():
     """
     from autoracer_rc_adapter.indoor_contract import CELL_SIZE_M, PLANNING_HORIZON_M
     from autoracer_rc_adapter.indoor_planning import IndoorPlanner
-    from simulation.indoor.outdoor import separation, station_and_offset
 
     lib = Path(get_package_prefix("autoracer_rc_adapter")) / "lib/libindoor_geometry.so"
     c = Limits(4.3, 2., 1., 1., .2, .3, departure_speed=.3, horizon=PLANNING_HORIZON_M)
@@ -682,8 +687,6 @@ def check_outdoor_comparison():
     # Keep the range and speed fixed. A roadside object must not change
     # the reference line, a central box can be passed, and a continuous
     # barrier cannot. Check geometry independently of the planner label.
-    from simulation.indoor.lidar import contacts
-
     for begin, end_row, expect in ((134, 138, "FOLLOW"), (118, 122, "BYPASS"), (0, 240, "STOP")):
         layer = np.zeros_like(grid.cells)
         layer[:80] = layer[160:] = -1
@@ -1013,7 +1016,6 @@ def check_side_box_restart():
     """Replay the stopped CM pose from 20261217-114322 without a simulator."""
     from autoracer_rc_adapter.indoor_contract import CELL_SIZE_M, IndoorAssets, local_origin
     from autoracer_rc_adapter.indoor_planning import IndoorPlanner
-    from simulation.indoor.client import box_mask
 
     route = "rc_indoor01_run02_lio_loop_v2_1"
     assets = IndoorAssets(ROOT / "maps" / route, ROOT / "courses" / route)
@@ -1147,7 +1149,8 @@ def verify_recorder():
         print(f"RC recorder: {count} synthetic odometry messages, separate logs, clean cancellation", flush=True)
 
 
-def verify(mode, localization, synthetic=False, *, experiment=None, indoor_map=None, variant="original"):
+def verify(mode, localization, synthetic=False, *, experiment=None, indoor_map=None,
+           variant="original", build_profile=None):
     with tempfile.TemporaryDirectory() as scratch:
         directory = Path(scratch)
         profile = directory / "profile"
@@ -1158,16 +1161,10 @@ def verify(mode, localization, synthetic=False, *, experiment=None, indoor_map=N
             if synthetic or mode != "enabled" or localization != "ndt_only" or not indoor_map:
                 raise ValueError("Expected an isolated indoor avoidance test")
             route = indoor_map
-        elif variant != "original":
-            raise ValueError("A candidate requires the isolated simulator")
-        if experiment is not None:
-            from simulation.indoor.scenes import MAPS, simulation_profile
-        if experiment is not None and route in (MAPS["site2"], MAPS["wangu"]):
-            from simulation.indoor import field_course
-            if variant in field_course.VARIANTS:
-                packet = field_course.simulation_profile(ROOT, route, profile, variant)
-            else:
-                packet = simulation_profile(ROOT, route, profile)
+        elif variant != "original" or build_profile is not None:
+            raise ValueError("A candidate requires the isolated experiment")
+        if build_profile is not None:
+            packet = build_profile(ROOT, route, profile, variant)
         else:
             packet = materialize(dict(vehicle="rc", map=route, localization=localization, avoidance=mode), profile)
         course = profile / "course"
@@ -1272,7 +1269,6 @@ if __name__ == "__main__":
             if sys.argv[1] == "--outdoor-test":
                 configure_outdoor_test(node.planner)
             if sys.argv[1] == "--preview-test":
-                from simulation.indoor.lidar import OFFSET
                 path = Path(node.get_parameter("course_path").value) / "course.csv"
                 goal = np.loadtxt(path, delimiter=",", skiprows=1, usecols=(1, 2))[-1]
                 configure_outdoor_test(node.planner, goal)

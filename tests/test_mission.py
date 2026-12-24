@@ -27,7 +27,7 @@ class Missions(unittest.TestCase):
             complete = source.index(root)
             adapter = "src/platform/rc/autoracer_rc_adapter/autoracer_rc_adapter/"
             config = "src/platform/rc/autoracer_rc_bringup/config/rc/"
-            independent = ("scripts/stage_plan5.py", "scripts/autoracer_rc_recording.sh",
+            independent = ("autoracer/plan5.py", "scripts/autoracer_rc_recording.sh",
                            "tools/mapping/mapping_core.py", "autoracer/simulation.py",
                            "autoracer/replay.py", "courses/rc_indoor01_run02_lio_loop_v2/course.csv",
                            config + "manual_model.yaml")
@@ -130,8 +130,10 @@ class Missions(unittest.TestCase):
         mission.execute(preview, manager=manager, ticket="a" * 32)
         manager.handle.assert_called_once_with("start", dict(config=config, ticket="a" * 32))
         manager.reset_mock()
-        self.assertEqual(mission.execute(preview, dry_run=True)["status"], "verified")
-        with patch("scripts.pack_plan5.pack", return_value="changed"), self.assertRaises(Invalid):
+        with patch("autoracer.simulation.verify_local") as check:
+            self.assertEqual(mission.execute(preview, dry_run=True)["status"], "verified")
+            check.assert_called_once()
+        with patch("autoracer.simulation.BINDING", ROOT / "missing-sim"), self.assertRaises(Invalid):
             mission.execute(preview, dry_run=True, manager=manager)
         for bad in (dict(item, control="duplicate"), dict(item, vehicle="rc"), dict(item, environment="unknown"),
                     dict(item, authorization="true"), dict(item, profile="unregistered")):

@@ -36,11 +36,88 @@ def connect(target, port):
     ])
 
 
+BINDING = Path(__file__).resolve().parents[1] / ".workspace/simulator.json"
+
+
+def checked_release(binding, *, current=True):
+    """Pin the external executable and every imported release member before dispatch."""
+    root = Path(binding["release"])
+    require(root.is_absolute() and root == root.resolve() and root.name == binding["sha256"],
+            "仿真安装目录与绑定不符")
+    record = local(root, "release.json").read_bytes()
+    require(digest(record) == binding["sha256"], "仿真发行清单已改变")
+    receipt = parse(record)
+    members = receipt["files"]
+    require(receipt["schema"] == 1 and "run.py" in members and
+            "platforms/carmaker/manager.py" in members, "仿真发行内容不完整")
+    if current:
+        from io import BytesIO
+        from zipfile import ZipFile
+        from tests.delivery import snapshot
+        product = snapshot()
+        require(receipt["product"] == digest(product), "本地源码与仿真安装不同，请重新导出并安装")
+        with ZipFile(BytesIO(product)) as archive:
+            for item in archive.infolist():
+                require(members.get(item.filename) == [digest(archive.read(item)),
+                                                       bool(item.external_attr >> 16 & 0o111)],
+                        "仿真安装的驾驶版本与导出包不一致")
+    found = set()
+    for entry in root.iterdir():
+        require(not entry.is_symlink(), "仿真安装含有链接")
+        if entry.name in ("release.json", "dist", "data", "maps", ".workspace", "vendor_ws", "vendor_ws_full"):
+            continue
+        for path in entry.rglob("*") if entry.is_dir() else (entry,):
+            require(not path.is_symlink(), "仿真安装含有链接")
+            if path.is_dir():
+                continue
+            key = str(path.relative_to(root))
+            require(path.is_file() and key in members and
+                    members[key] == [digest(path.read_bytes()), bool(path.stat().st_mode & 0o111)],
+                    "仿真安装文件变更 " + key)
+            found.add(key)
+    require(found == members.keys(), "仿真安装缺少文件")
+    return root
+
+
+def bind(release, expected):
+    data = dict(release=str(release.absolute()), sha256=expected)
+    checked_release(data)
+    BINDING.parent.mkdir(mode=0o700, exist_ok=True)
+    with TemporaryDirectory(dir=BINDING.parent) as tmp:
+        path = Path(tmp) / "binding"
+        path.write_bytes(canonical(data))
+        path.replace(BINDING)
+    return dict(data, execution_authorized=False)
+
+
+def installed(*, current=True):
+    require(BINDING.is_file() and not BINDING.is_symlink(),
+            "尚未绑定独立的 AutoRacerSim 安装，请先使用 ./AutoRacer sim bind")
+    return checked_release(parse(BINDING.read_bytes()), current=current)
+
+
+def external_command(root, args):
+    return ["/usr/bin/python3", "-I", "-B", "-S", str(root / "run.py"), "carmaker", *args]
+
+
+def run_external(args):
+    require(args and args[0] in ("pix", "indoor", "stage"), "未知模拟任务")
+    root = installed()
+    return subprocess.call(external_command(root, args), cwd=root)
+
+
 def verify_local():
-    from scripts.pack_plan5 import pack
-    with TemporaryDirectory(prefix="autoracer-version-") as tmp:
-        require(pack(Path(tmp) / "bundle") == plan5.BUNDLE,
-                "本地源码与仿真部署版本不同，请重新构建并验证部署")
+    root = installed()
+    result = subprocess.run(external_command(root, ["verify"]), cwd=root, capture_output=True, timeout=60)
+    require(result.returncode == 0 and parse(result.stdout) == dict(launcher=plan5.BUNDLE, passed=True),
+            "本地源码与仿真部署版本不同，请重新构建并验证部署")
+
+
+def backend_code():
+    # Reconciliation must still work after a local source change.
+    root = installed(current=False)
+    return (local(root, "autoracer/plan5.py").read_bytes() + b"\n"
+            + local(root, "platforms/carmaker/manager.py").read_bytes())
 
 
 def request(op, ticket="", config=None):
@@ -53,7 +130,7 @@ def request(op, ticket="", config=None):
         verify_local()
     require(SOCKET.is_socket(), MESSAGE)
     # An absent master must never fall back to password prompts or another host.
-    code = Path(plan5.__file__).read_bytes()
+    code = backend_code()
     # Transport a JSON request, keeping all argument values outside the Python syntax.
     payload = canonical([op, ticket, config]).hex()
     call = f"\nprint(json.dumps(dispatch(*json.loads(bytes.fromhex('{payload}'))), allow_nan=False))\n"

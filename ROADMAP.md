@@ -3,11 +3,15 @@
 <a id="now"></a>
 ## 当前任务
 
-**竞速目标 · Hooke 挑战天门山 99 弯**　用 Hooke 自主完成全程，在可比的赛事规则下取得赛方认可、快于 **16 分 10.838 秒（970.838 秒）** 的有效成绩。基准取自[赛方 2025 赛季积分榜存档](data/references/hooke/HitchOpen/data/leaderboard.json)和[清华大学报道](https://www.tsinghua.edu.cn/info/1182/124178.htm)。比较前核对赛道方向、起终点、计时与判罚规则。仿真时钟的末次读数不能用来计算与纪录的差距。
+**竞速目标 · Hooke 挑战天门山 99 弯**　用 Hooke 自主完成全程，在可比的赛事规则下取得赛方认可、快于 **16 分 10.838 秒（970.838 秒）** 的有效成绩。基准取自赛方 2025 赛季积分榜本地存档 `data/references/hooke/HitchOpen/data/leaderboard.json`（单独供应）和[清华大学报道](https://www.tsinghua.edu.cn/info/1182/124178.htm)。比较前核对赛道方向、起终点、计时与判罚规则。仿真时钟的末次读数不能用来计算与纪录的差距。
 
 **怎样判断进展**　先解决影响安全完赛的故障，再验证同一版本能否稳定完赛，最后比较合格全程的用时。每轮交接写明要解决的具体问题、基线与候选、改善和退步、仍未通过的检查。保留失败和未启动记录。峰值速度、单段最快时间和局部测试通过数都不能代替全程成绩。
 
-**当前工作包 · Hooke 天门山传感器闭环（2026-12-22）**　承接 Plan 5 与 PIX。按[竞速研究](README.md#tm99-research)一次启动 `OPENBLAS_NUM_THREADS=1 ./AutoRacer sim pix sensors`。授权范围为本仓开发、本机 NVMe 试验与 B1 账户隔离部署仿真。保留旧试验和结果，关闭避障，不接车、不发布。停在验证与交接。已收到外部只读评审，本机补测发现未通过的定位反例。
+**当前工作包 · 驾驶与仿真分仓**　用户指定先迁移竞速算法到 Core，再按平台拆出独立模拟项目。以 `a6d47d9` 为回退点，保留所有历史记录。范围为本地开发、安装和隔离测试。验收包括车端脱离 Sim 构建，Core 逐拍与路线回归，双方发行摘要核对，篡改与缺项拒绝，以及平台分开加载。复验见[安装步骤](README.md#sim-install)。不修改实车默认驾驶配置，不启动实车，不发布。历史条目中的同仓路径对应原快照。
+
+**分仓复验（2026-12-24）**　主流程为本地导出、独立安装、绑定及 `./AutoRacer sim pix prepare --max-kmh 60`。车端可不装 Sim。`./AutoRacer verify rc` 与 `./AutoRacer verify full` 整套通过，含终端和隔离 ROS 检查。后移入的逐拍接口、降采样、初始化检查和离线规划另做定向回归。用 5 条路线、2 种模式对照共 24,394 行轨迹，CSV 与旧工具一致。对照两次合计 89,427 帧的历史运行，辨识输出一致。对照 `dist/tm99/pix/prepare-series-s5bmmdjb`，四条路线速度表摘要一致。独立安装加载 21,305 点及上下山 PP7 后复得 `b7b5fbf7aa3d`。C++ 等价记录在 `dist/cpp-port-Vn9QQS2H/equivalence.json`，本机复验记录在 `dist/split-work/`。独立复核提出的部署、输入和 SDK 选择问题已加入分仓复验。批准范围为两个本地提交，Sim 只用本地 Git，无推送。下一步在具备环境时核验新部署与真实 CARLA。当前不代表两种模拟器和实车已用同一条 ROS 驾驶链完赛。
+
+**上一工作包 · Hooke 天门山传感器闭环（2026-12-22）**　承接 Plan 5 与 PIX。按[竞速研究](README.md#tm99-research)一次启动 `OPENBLAS_NUM_THREADS=1 ./AutoRacer sim pix sensors`。授权范围为本仓开发、本机 NVMe 试验与 B1 账户隔离部署仿真。保留旧试验和结果，关闭避障，不接车、不发布。停在验证与交接。已收到外部只读评审，本机补测发现未通过的定位反例。
 
 **60 km/h 清华路线对照（2026-12-24）**　[路线对照](README.md#carmaker)默认切到 60 档，旧版显式选 54。相对 `dist/tm99/pix/`，令 `C=thu60-D02UAkiT`。打开 `$C/TM99-60.html`（`c801c6bdb1c5`），同目录有 `sectors.csv`、`telemetry.csv` 和 `comparison.json`。输入见 `prepare-series-s5bmmdjb`，本仓 `913db0a92e37`、清华适配 `18046f7cf9f8`。后者在 65 处配准缺口采样回到本仓线，另有 6,911 处横移超过 20 cm。采用清华公开期望速度作附加上限，保留本仓三维速度约束和控制器。静态 RD5 越界采样由旧修正版 267 处降至 0。
 - 两趟分别运行。B1 重载低附着、种子 452。我方 `localization-series-0939xfum` 含相机记录，车模 42,634 帧与无相机 `j3qbyq3n` 摘要相同，门间 820.491 s，含停车 852.66 s，25 项通过。`OPENBLAS_NUM_THREADS=1 ./AutoRacer sim pix sensors --case pace-thu --max-kmh 60` 见 `localization-series-dvtjwehn`、`combined-_hrw5emc`，45,390 帧，门间 862.511 s，含停车 907.78 s。用时超过 899.0818 s，留出路肩最小余量 12.28 cm（10,300.77 m）低于 40 cm，退出 1。两趟均停稳且无失载。只作诊断，留出观测不参与拟合。交叉两张表只复算规划时间，未跑闭环。未复现清华控制器、实车或正式成绩。
@@ -292,7 +296,7 @@
 | 验证环境 | 现在可核查 | 尚缺的验证 |
 |---|---|---|
 | Hooke2 / TM99 CarMaker | [TM99-Track-v1.0](#measured-boundaries)只读。[竞速研究](#performance-tm99)之后，[断星对照](#reliability-tm99)的 10 趟同线、2 趟原线与 4 次故障停车用于同条件部件比较，含合成观测和理想反馈。另按上方录包核对定位 | 面向实车的验证须另跑传感器闭环。断星时慢变错配未检出，维持 15 m/s 规划上限。5.55 km 路肩、8.23 km 时间基准、实车轮胎及悬架、独立控制点、正式部署同条件复核及[五类配对试验](#simulation)待验证 |
-| RC 仿真 | 在隔离 ROS 环境用合成反馈，检查关闭避障时固定路线规划器直接向控制器供轨迹、门控输出与过期输入拒绝 | Site2 原图无避障 CarMaker 全程尚缺。现有 [RC 车模试验](simulation/indoor/field_course.py)即使选 `clear` 也启用避障，位姿取自模拟车身，不能验证真实定位 |
+| RC 仿真 | 在隔离 ROS 环境用合成反馈，检查关闭避障时固定路线规划器直接向控制器供轨迹、门控输出与过期输入拒绝 | Site2 原图无避障 CarMaker 全程尚缺。现有 RC 车模试验（`AutoRacerSim/platforms/carmaker/indoor/field_course.py`）即使选 `clear` 也启用避障，位姿取自模拟车身，不能验证真实定位 |
 | RC 实地 / Site2 | 只读复核历史实跑的定位、控制权与停机顺序，按当前配置预演两种定位方案 | 获批后核对 Orin 负载、传感器时间对齐、转向和制动反馈、人工接管与独立停稳证据。RC 数据只证明对应车、场地与速度范围 |
 
 **按前三名的公开经验安排验证**　A 为定位，B 为激光感知，C 为规划控制，D 为硬件与部署。下表列出对本系统的风险推断。新增扰动在有对应输入和判据前均为待验证。
@@ -482,7 +486,7 @@ Wangu 加宽对照中，右侧缺少地面回波，最后一次自由观测过�
 
 本机 `dist/indoor/outdoor-20261218/`，输入 `source-position.sha256`。按[室外试验](README.md#carmaker)运行 Wangu 原图和种子 20261218 加障，`field-preview --window 5` 两次通过窄弯，在 33.4 m 刹停后有负速度反馈，触发 `INVALID_INPUT`。相同命令原车模继续零速 8 s 后位移 11.70 mm。仅对照车模 `field-hold` 启用纵向位置反馈后为 0.90 mm，两次闭环均在同一断面前连续停稳 5.05 s，无接触或急停，未到达终点。加障组到达的第一处锥桶已绕过并回线。见 `stop-check/results/{blocked,stop-response}.csv`。执行器未标定，原负速度保护不变。下一步核对同版全量回归、历史配置和三组预置障碍的全程结果。
 
-**M4.4 · 三图避障修复（2026-12-18，第十一版 65/90，未通过）**　沿用下述隔离范围。驾驶流程为接管起步、观察障碍、绕行或等待、清场恢复及回线。冻结原 `restart --window 5` 三图各 30 项及 [原始评分](simulation/indoor/run.py)，目标 90/90，分别统计每一项，失败不被重测覆盖。不改变实车配置、摆位、传感器输入合同或安全门控。
+**M4.4 · 三图避障修复（2026-12-18，第十一版 65/90，未通过）**　沿用下述隔离范围。驾驶流程为接管起步、观察障碍、绕行或等待、清场恢复及回线。冻结原 `restart --window 5` 三图各 30 项及 原始评分（`AutoRacerSim/platforms/carmaker/indoor/run.py`），目标 90/90，分别统计每一项，失败不被重测覆盖。不改变实车配置、摆位、传感器输入合同或安全门控。
 
 | 问题与反例 | 通过条件 |
 |---|---|
@@ -615,7 +619,7 @@ Wangu 加宽对照中，右侧缺少地面回波，最后一次自由观测过�
 | 隔离复验 | [测试入口](tests/verify_isolation.sh)隔离网络与设备。`./AutoRacer verify rc` 和 `./AutoRacer verify full` 各通过双尺寸终端、无网页、[命令计龄](src/platform/hooke2/hooke2_interface/test/test_command_age.cpp)、44 项 C++、[录制和驾驶链](tests/verify_chain.py)、[三种定位](tests/verify_localization.py)、Core 与 RC 615 项和 Hooke2 9 项。重复用例不累加。验证中途源码变化曾导致旧计划被拒，固定源码后复跑。全量首轮建图预检缺 C32 驱动，核对清单后改验 RC 进入网络检查、全量拒绝缺少 `lslidar_driver`，不串用安装。历史 [建图测试](src/platform/rc/autoracer_rc_bringup/test/test_mapping_recording_contract.py)管道 141 已修复并复跑 50 次。历史 143 中断、NDT 等待超时、并发定位样本 204.2 ms 触发 `LOCALIZATION_STALE`、冻结前出现 `TRAJECTORY_INVALID` 均保留原阈值复跑通过，瞬态故障原因和负载影响未定 |
 | 交付 | [恢复工具](tests/delivery.py)按白名单收录 556 个文件。空目录补齐 5 份地图与 3 份会话后 189 项通过。校园融合、室内 v2 和 v2_1 避障的计划与本仓逐字段一致，摘要前缀为 `d32c808f51c1`、`2c47b9bf2ebf`、`f184b8593f2c`。系统盘 `/tmp` 两次整包复验均在 `test_cross_process_cancellation_wins_over_late_result` 等待 5 秒超时，两盘单项复跑均通过。恢复目录与临时数据库改用交付卷，原时限不变。失败清理测试保留 `dist/tm99`，未证实队列超时根因。历史故障包 `5f47106e12d914ca` 留存。缺发行批准与上一批准版本 |
 | 入口与资产 | [离线复核](src/platform/rc/autoracer_rc_bringup/test/test_offline_plan.py) 直接使用 RC 选择、速度表、参数文件和启动实参。正式资产与本次派生物分别校验。两张室外地图各 3 种定位、两张室内地图各 1 种，关闭避障 8 组，加两张室内地图各自观察和启用避障的 4 组，共 12 组均生成峰值 0.5 m/s 的速度表。室内校验发布清单、感知合同与栅格。路线策略保留发布清单中的终点和单圈语义。0.300、0.333、0.499 m/s 的候选分别复核速度表、规划、门控和底盘参数，现场启动拒绝。记录保存所选模式及使用的感知合同，历史缺字段记为未知。万谷输入摘要不符，缺感知资料、外部路径、错误航向、篡改参数均拒绝。实测 5 条路线对 Hooke2 需 0.579–0.841 rad，均超过 0.488 rad |
-| 4090 | [打包](scripts/pack_plan5.py)从 400 项缩至 325 项，其中 258 项在产品子目录。本地包 `4f2ec35fceb4` 未部署，旧版[部署脚本](scripts/stage_plan5.py)的二进制复用条件不满足。须在获准的目标环境重新构建或核验改动过的二进制依赖。下列 B1 结论仅适用于对应旧包 |
+| 4090 | 打包（`AutoRacerSim/scripts/pack_plan5.py`）从 400 项缩至 325 项，其中 258 项在产品子目录。本地包 `4f2ec35fceb4` 未部署，旧版部署脚本（`AutoRacerSim/scripts/stage_plan5.py`）的二进制复用条件不满足。须在获准的目标环境重新构建或核验改动过的二进制依赖。下列 B1 结论仅适用于对应旧包 |
 
 <a id="current-tm99"></a>
 ### B1 本次运行 · UTC 2026-12-16
@@ -631,13 +635,13 @@ Wangu 加宽对照中，右侧缺少地面回波，最后一次自由观测过�
 
 <a id="tm99-vehicle"></a>
 
-**车辆模型核查（2026-12-19，只读）**　`dist/tm99/session-20261216T064302204657Z.json` 的 TestRun、路线清单和评分程序摘要与 B1 `release-b450b1ad5fd98106` 一致。TestRun `1bbfebfb3093` 选用 `project/Data/Vehicle/AutoracerCollection_UrbanSensorCar`。该文件摘要 `35f87a7646f2` 也与本仓[雷达配置](simulation/plan5/project/config/tm99_hooke2_pandar40_runtime_sensor_v1.json)一致。Hooke2 / Pandar40P 描述传感器布置，车辆文件明确声明为未经验证的前驱乘用车示例。外观替代与动力学不匹配是两个独立问题。
+**车辆模型核查（2026-12-19，只读）**　`dist/tm99/session-20261216T064302204657Z.json` 的 TestRun、路线清单和评分程序摘要与 B1 `release-b450b1ad5fd98106` 一致。TestRun `1bbfebfb3093` 选用 `project/Data/Vehicle/AutoracerCollection_UrbanSensorCar`。该文件摘要 `35f87a7646f2` 也与本仓雷达配置（`AutoRacerSim/platforms/carmaker/plan5/project/config/tm99_hooke2_pandar40_runtime_sensor_v1.json`）一致。Hooke2 / Pandar40P 描述传感器布置，车辆文件明确声明为未经验证的前驱乘用车示例。外观替代与动力学不匹配是两个独立问题。
 
 | 实际输入 | 已核对的差异和限制 |
 |---|---|
-| 车身与控制器 | 车身、轮架、车轮质量参数合计 1,463 kg，和 [MPC 四角质量之和](simulation/plan5/project/config/tm99_race_controller_competition_15min_terminal_yaw_v43.param.yaml)一致。发动机、手动变速箱、前驱、示例轮胎 `RT_195_65R15`。[控制桥](simulation/plan5/project/src/User.cpp)仍操作油门、制动、挡位和离合。与 [PIX 电驱底盘](#hooke-evidence)分开验证 |
+| 车身与控制器 | 车身、轮架、车轮质量参数合计 1,463 kg，和 MPC 四角质量之和（`AutoRacerSim/platforms/carmaker/plan5/project/config/tm99_race_controller_competition_15min_terminal_yaw_v43.param.yaml`）一致。发动机、手动变速箱、前驱、示例轮胎 `RT_195_65R15`。控制桥（`AutoRacerSim/platforms/carmaker/plan5/project/src/User.cpp`）仍操作油门、制动、挡位和离合。与 [PIX 电驱底盘](#hooke-evidence)分开验证 |
 | 路线与速度 | `Data/Config/AutoracerRaceVehicleInfo.param.yaml` 和路线清单 `0099f8d149ac` 均按轴距 2.537 m。按 `course.csv` 最大绝对曲率 0.235224 /m，以前轮转向几何公式 `atan(轴距 × 曲率)` 复算，9,403.69 m 处需要 30.83°，改用本仓 Hooke2 模板 1.90 m 得 24.08°。仅作几何比较。原始速度表峰值 24.723 m/s，另受试验限速约束 |
-| 外廓与评分 | 车模外廓长 4.280 m，宽 1.800 m。[评分器](simulation/plan5/project/tools/race_runtime_probe.py)按 4.381 × 1.801 m 计算余量。保留原判据与历史结果。换车时按实车轴荷、轮胎、转向与制动响应标定，统一参考点、外廓、传感器坐标、控制参数及评分，重新生成路线和速度表后另做同条件对照 |
+| 外廓与评分 | 车模外廓长 4.280 m，宽 1.800 m。评分器（`AutoRacerSim/platforms/carmaker/plan5/project/tools/race_runtime_probe.py`）按 4.381 × 1.801 m 计算余量。保留原判据与历史结果。换车时按实车轴荷、轮胎、转向与制动响应标定，统一参考点、外廓、传感器坐标、控制参数及评分，重新生成路线和速度表后另做同条件对照 |
 
 **本次全程未通过**　任务 `a7034286d798464d8cd1e8da85f64f10`，快照 `25891b542f1bf433`。三项未通过，最小车身道路余量 0.065 m（要求 ≥ 0.200），峰值 15.839 m/s（要求 ≤ 15.5），最大稳态速度误差 1.234 m/s（要求 ≤ 1）。跟踪航向峰值 7.9935°，距离 8° 仅约 0.0065°。单次全程不能推断通过率。
 

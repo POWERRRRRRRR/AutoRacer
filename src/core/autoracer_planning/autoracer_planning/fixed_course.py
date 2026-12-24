@@ -13,6 +13,11 @@ import shutil
 from typing import Iterable, Sequence
 
 
+# Published schema-2 assets use this exact discriminator. Some predate
+# runtime_contract, but still require both corridor proof and hashed extents.
+LEGACY_EXTENTS_CONTRACT = "carmaker_road_eval_v1"
+FIXED_ROUTE_CONTRACT = "fixed_route_v1"
+
 COURSE_COLUMNS = (
     "s",
     "x",
@@ -87,11 +92,13 @@ class RoadExtentSample:
 
 @dataclass(frozen=True)
 class CourseBuildConfig:
-    route_id: str = "271"
-    map_id: str = "urbanroad_route271_20260710"
+    # Speed-only derivations do not need a particular vehicle or route.
+    # An asset build must provide the actual route and footprint.
+    route_id: str = ""
+    map_id: str = ""
     frame_id: str = "map"
     version: str = "fixed_course_candidate"
-    carmaker_route_length_m: float = 10803.772
+    route_length_m: float = 0.0
     sample_interval_m: float = 0.5
     min_raw_point_distance_m: float = 0.02
     # Collection runs hold the vehicle still while sensors and localization
@@ -105,17 +112,17 @@ class CourseBuildConfig:
     left_offset_m: float = 1.8
     right_offset_m: float = 1.8
     road_edge_margin_m: float = 0.2
-    vehicle_width_m: float = 1.801
+    vehicle_width_m: float = 0.0
     minimum_footprint_margin_m: float = 0.2
     # Optional, deterministic road-corridor centering.  Zero preserves every
     # historical course byte-for-byte.  When enabled, the construction path
-    # may move only laterally, within measured RoadEval extents, to move away
+    # may move only laterally, within measured road extents, to move away
     # from a locally narrow edge.  The shift is smoothed and rate limited so
     # that it cannot create a new steering discontinuity.
     road_corridor_centering_max_shift_m: float = 0.0
     road_corridor_centering_smoothing_radius: int = 20
     road_corridor_centering_max_step_m: float = 0.0125
-    require_roadeval_boundaries: bool = True
+    require_road_boundaries: bool = True
     max_speed_mps: float = 5.0
     max_lateral_accel_mps2: float = 1.5
     # Optional vehicle/controller trackability limit.  A zero value preserves
@@ -130,6 +137,14 @@ class CourseBuildConfig:
     holdout_alignment_method: str = "normalized_arc_length"
     holdout_projection_window_m: float = 10.0
     holdout_projection_sample_interval_m: float = 0.25
+    boundary_contract: str = FIXED_ROUTE_CONTRACT
+    frame_contract: str = "coordinates in the localization map"
+    road_evidence: str = ""
+
+    def half_width(self) -> float:
+        if not math.isfinite(self.vehicle_width_m) or self.vehicle_width_m <= 0.0:
+            raise ValueError("vehicle width must be finite and positive")
+        return self.vehicle_width_m / 2.0
 
 
 def sha256_file(path: Path) -> str:
@@ -155,8 +170,21 @@ def load_vehicle_states(path: Path) -> list[RawState]:
 def load_progress_states(path: Path) -> list[ProgressState]:
     rows: list[ProgressState] = []
     with path.open("r", encoding="utf-8", newline="") as stream:
-        for row in csv.DictReader(stream):
-            stamp = float(row["sim_time"])
+        reader = csv.DictReader(stream)
+        # Resolve the entire schema once. A second clock or a partial mix
+        # of current and archived fields would make time alignment ambiguous.
+        names = reader.fieldnames or []
+        columns = set(names) & {"stamp", "boundary_ok", "sim_time", "roadeval_ok"}
+        if len(names) != len(set(names)) or not {"distance", "on_road"} <= set(names):
+            raise ValueError(f"invalid route progress header: {path}")
+        if columns == {"stamp", "boundary_ok"}:
+            clock, valid = "stamp", "boundary_ok"
+        elif columns == {"sim_time", "roadeval_ok"}:
+            clock, valid = "sim_time", "roadeval_ok"
+        else:
+            raise ValueError(f"ambiguous or missing route progress columns: {path}")
+        for row in reader:
+            stamp = float(row[clock])
             distance = float(row["distance"])
             if not math.isfinite(stamp) or not math.isfinite(distance):
                 continue
@@ -165,7 +193,7 @@ def load_progress_states(path: Path) -> list[ProgressState]:
                     stamp=stamp,
                     distance=distance,
                     on_road=int(row["on_road"]) == 1,
-                    road_eval_ok=int(row["roadeval_ok"]) == 1,
+                    road_eval_ok=int(row[valid]) == 1,
                 )
             )
     if len(rows) < 2:
@@ -505,7 +533,7 @@ def validate_course(
             metrics["holdout_xy_max_m"] <= config.holdout_max_limit_m
         ),
     }
-    if config.require_roadeval_boundaries:
+    if config.require_road_boundaries:
         checks["road_eval_functional_corridor"] = road_extent_metrics is not None and (
             metrics["road_eval_minimum_outward_clearance_m"]
             >= config.road_edge_margin_m - 1e-6
@@ -711,7 +739,7 @@ def center_course_in_road_corridor(
         }
 
     required_extent = (
-        0.5 * config.vehicle_width_m
+        config.half_width()
         + config.minimum_footprint_margin_m
         + config.road_edge_margin_m
     )
@@ -818,8 +846,6 @@ def apply_road_extents(
         )
     if config.road_edge_margin_m <= 0.0:
         raise ValueError("road edge margin must be positive")
-    if config.vehicle_width_m <= 0.0:
-        raise ValueError("vehicle width must be positive")
 
     bounded: list[CourseSample] = []
     minimum_left_extent = math.inf
@@ -827,7 +853,7 @@ def apply_road_extents(
     minimum_outward_clearance = math.inf
     minimum_footprint_margin = math.inf
     maximum_offset_step = 0.0
-    half_width = 0.5 * config.vehicle_width_m
+    half_width = config.half_width()
     for index, (sample, extent) in enumerate(zip(samples, extents)):
         if extent.index != index:
             raise ValueError(
@@ -923,22 +949,19 @@ def load_course_asset(asset_dir: Path) -> tuple[dict, list[CourseSample]]:
     if not isinstance(validation, dict) or validation.get("status") != "PASS":
         raise ValueError("course manifest validation status is not PASS")
     samples = load_course_csv(course_path)
-    runtime_contract = validation.get(
-        "runtime_contract", "carmaker_road_eval_v1"
-    )
-    if runtime_contract == "carmaker_road_eval_v1":
-        if (
-            validation.get("checks", {}).get("road_eval_functional_corridor")
-            is not True
-            or "road_extents.csv" not in assets
-        ):
-            raise ValueError(
-                "course manifest has no validated RoadEval functional corridor"
-            )
-    elif runtime_contract == "fixed_route_v1":
+    runtime_contract = validation.get("runtime_contract", LEGACY_EXTENTS_CONTRACT)
+    if runtime_contract == FIXED_ROUTE_CONTRACT:
         _validate_fixed_route_contract(manifest, samples)
-    else:
+    elif runtime_contract != LEGACY_EXTENTS_CONTRACT:
         raise ValueError(f"unknown course runtime contract: {runtime_contract!r}")
+
+    checks = validation.get("checks")
+    if not isinstance(checks, dict):
+        raise ValueError("course validation checks missing")
+    if (runtime_contract == LEGACY_EXTENTS_CONTRACT
+            or "road_extents.csv" in assets or "road_eval_functional_corridor" in checks):
+        if checks.get("road_eval_functional_corridor") is not True or "road_extents.csv" not in assets:
+            raise ValueError("course manifest has no validated road corridor")
     return manifest, samples
 
 
@@ -1008,10 +1031,17 @@ def build_asset(
     road_file: Path | None = None,
     road_extents: Path | None = None,
 ) -> dict:
+    if not config.route_id or not config.map_id:
+        raise ValueError("route and map identifiers are required")
+    if not math.isfinite(config.route_length_m) or config.route_length_m <= 0.0:
+        raise ValueError("route length must be finite and positive")
+    config.half_width()
+    if config.boundary_contract not in (FIXED_ROUTE_CONTRACT, LEGACY_EXTENTS_CONTRACT):
+        raise ValueError("unsupported road boundary contract")
     if (road_file is None) != (road_extents is None):
-        raise ValueError("road file and RoadEval extents must be provided together")
-    if config.require_roadeval_boundaries and road_extents is None:
-        raise ValueError("RoadEval extents are required for a production course asset")
+        raise ValueError("road file and measured extents must be provided together")
+    if config.require_road_boundaries != (road_extents is not None):
+        raise ValueError("road boundary selection and extents must agree")
     if map_path.name != config.map_id:
         raise ValueError(
             f"map path name must match map_id {config.map_id!r}: {map_path}"
@@ -1026,8 +1056,8 @@ def build_asset(
     build_progress = load_progress_states(build_route_progress)
     holdout_states = load_vehicle_states(holdout_vehicle_state)
     holdout_progress = load_progress_states(holdout_route_progress)
-    build_cutoff = cutoff_time_for_distance(build_progress, config.carmaker_route_length_m)
-    holdout_cutoff = cutoff_time_for_distance(holdout_progress, config.carmaker_route_length_m)
+    build_cutoff = cutoff_time_for_distance(build_progress, config.route_length_m)
+    holdout_cutoff = cutoff_time_for_distance(holdout_progress, config.route_length_m)
     build_start = cutoff_time_for_distance(
         build_progress, config.startup_trim_distance_m
     )
@@ -1077,9 +1107,7 @@ def build_asset(
     validation["metrics"].update(build_metrics)
     validation["metrics"]["holdout_raw_path_length_m"] = cumulative_distances(holdout_path)[-1]
     validation["runtime_contract"] = (
-        "carmaker_road_eval_v1"
-        if config.require_roadeval_boundaries
-        else "fixed_route_v1"
+        config.boundary_contract if config.require_road_boundaries else FIXED_ROUTE_CONTRACT
     )
 
     temporary = output_dir.with_name(f".{output_dir.name}.tmp-{os.getpid()}")
@@ -1122,11 +1150,13 @@ def build_asset(
             ),
         },
         "geometry": {
-            "carmaker_route_length_m": config.carmaker_route_length_m,
+            # Preserve the schema-2 field for consumers of the legacy contract.
+            ("carmaker_route_length_m" if config.boundary_contract == LEGACY_EXTENTS_CONTRACT
+             else "route_length_m"): config.route_length_m,
             "course_length_m": samples[-1].s,
             "sample_interval_m": config.sample_interval_m,
             "startup_trim_distance_m": config.startup_trim_distance_m,
-            "frame_contract": "CarMaker Fr0 == localization map",
+            "frame_contract": config.frame_contract,
             "maximum_left_offset_m": config.left_offset_m,
             "maximum_right_offset_m": config.right_offset_m,
             "road_edge_margin_m": config.road_edge_margin_m,
@@ -1142,14 +1172,11 @@ def build_asset(
                 config.road_corridor_centering_max_step_m
             ),
             "boundary_semantics": (
-                "progress-indexed functional Frenet offsets, capped at 1.8 m, "
-                "inset from RoadEval road extents, with optional bounded lateral "
-                "centering inside the same measured corridor"
+                "progress-indexed functional Frenet offsets constrained by measured extents"
+                if extents_asset is not None else "progress-indexed functional Frenet offsets"
             ),
-            "road_eval_evidence": (
-                "course center and both functional offsets independently evaluated "
-                "against the configured CarMaker road"
-            ),
+            **({"road_eval_evidence": config.road_evidence}
+               if extents_asset is not None and config.road_evidence else {}),
         },
         "speed_profile": {
             "max_speed_mps": config.max_speed_mps,
@@ -1190,8 +1217,8 @@ def build_asset(
             ),
         },
         "limitations": [
-            "The functional corridor is capped at 3.6 m and narrows where RoadEval requires it; it is not a surveyed curb polygon.",
-            "GT and RoadEval evidence are offline-only and are not runtime planner inputs.",
+            "Functional offsets describe a planning corridor, not a surveyed curb polygon.",
+            "Recorded poses and road validation evidence are used only during asset preparation.",
         ],
     }
     (temporary / "manifest.json").write_text(
@@ -1308,12 +1335,15 @@ def _normalize_angle(angle: float) -> float:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build and validate a fixed CarMaker course")
+    parser = argparse.ArgumentParser(description="Build and validate a fixed course from recordings")
+    parser.add_argument("--route-id", required=True)
+    parser.add_argument("--route-length-m", type=float, required=True)
+    parser.add_argument("--vehicle-width-m", type=float, required=True)
     parser.add_argument("--build-vehicle-state", type=Path, required=True)
     parser.add_argument("--build-route-progress", type=Path, required=True)
     parser.add_argument("--holdout-vehicle-state", type=Path, required=True)
     parser.add_argument("--holdout-route-progress", type=Path, required=True)
-    parser.add_argument("--source-testrun", type=Path, required=True)
+    parser.add_argument("--source-recording", "--source-testrun", type=Path, required=True)
     parser.add_argument("--map-path", type=Path, required=True)
     parser.add_argument("--road-file", type=Path, required=True)
     parser.add_argument("--road-extents", type=Path, required=True)
@@ -1330,10 +1360,14 @@ def main() -> None:
         args.build_route_progress,
         args.holdout_vehicle_state,
         args.holdout_route_progress,
-        args.source_testrun,
+        args.source_recording,
         args.map_path,
         args.output,
         CourseBuildConfig(
+            route_id=args.route_id,
+            map_id=args.map_path.name,
+            route_length_m=args.route_length_m,
+            vehicle_width_m=args.vehicle_width_m,
             version=args.version,
             max_lateral_accel_mps2=args.max_lateral_accel_mps2,
         ),
