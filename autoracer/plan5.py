@@ -5,7 +5,21 @@ import re
 BASE = Path("/srv/zjs-dev/runtime/autoracer-20261216")
 SESSIONS = BASE.parent / "carmaker-recovery-20261113"
 ROOT = BASE / "managed"
-BUNDLE = "9ee91c0f2caf28de388ce1f042b28f9ce875c29cc74a1d41bda40a7448c0fb97"
+# The installed product declares its capabilities even without a Git checkout.
+PIX_EXPERIMENT = False
+PIX_FILES = (
+    "src/core/autoracer_control/include/autoracer_control/feedback.hpp",
+    "src/core/autoracer_control/include/autoracer_control/reference.hpp",
+    "src/core/autoracer_control/include/autoracer_control/tracking.hpp",
+    "src/core/autoracer_localization/autoracer_localization/online.py",
+    "src/core/autoracer_localization/include/autoracer_localization/pose_filter.hpp",
+    "src/core/autoracer_localization/include/autoracer_localization/selection.hpp",
+    "src/core/autoracer_planning/autoracer_planning/racing.py",
+)
+PROFILE = "tm99-racing" if PIX_EXPERIMENT else "standard"
+STANDARD_BUNDLE = "4546cb08a936897161b9f0f3eb65d90fc1293cf79b983823199918259e1c4125"
+RACING_BUNDLE = "9ee91c0f2caf28de388ce1f042b28f9ce875c29cc74a1d41bda40a7448c0fb97"
+BUNDLE = RACING_BUNDLE if PIX_EXPERIMENT else STANDARD_BUNDLE
 RELEASE = BASE / ("release-" + BUNDLE[:16])
 TEST = "AutoracerRace_TM99_Downhill_Full_Hooke2Pandar40_V1"
 MAP = "tm99_uphill_official_axes_corrected_propagated_20260716"
@@ -16,7 +30,8 @@ PRE_SPLIT_ASSETS = "bed4d85fa24ba38d1dddb213628d3dfb8197b71548a45cce906c8702e365
 ASSETS_SHA = "e7135f5fc8e301ecc92080a43e20117bdd8cf8eaa89197a6251854c24491108d"
 # Historical fingerprints are accepted only when reading matching archived attempts.
 REPORT_ASSETS = {
-    BUNDLE: ASSETS_SHA,
+    STANDARD_BUNDLE: ASSETS_SHA,
+    RACING_BUNDLE: ASSETS_SHA,
     "eedfb3ffcd10eb731caf591ec61c58720e30c6687db00cd484712497e694e6a5": PRE_SPLIT_ASSETS,
     "4f2ec35fceb483ce25d96539c6a4fd65460eaf5ab9ce0f23f7c631f66e026e9d": PRE_SPLIT_ASSETS,
     "b450b1ad5fd98106ec3c0351792a358b88602518bfaafa6d98df2916da51207c":

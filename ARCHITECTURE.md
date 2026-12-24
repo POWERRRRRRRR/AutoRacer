@@ -9,6 +9,42 @@
 
 **源码边界**　`src/core/` 持有传统驾驶核心，`src/platform/{rc,hooke2}/` 实现车辆相关功能，`autoracer/` 持有任务编排与评价，`scripts/` 只提供构建工具与平台适配实现，独立项目 `AutoRacerSim` 负责仿真桥接与诊断。驾驶控制链和执行权只由正式 Runtime 与 Gate 监督，禁止界面或研究模块另建控制链。
 
+<a id="repositories"></a>
+### 仓库、分支与仿真接口
+
+```text
+AutoRacer/                            产品 Git 仓库
+├── src/core/                         定位、规划、控制和安全监督
+├── src/platform/
+│   ├── rc/                           RC 传感器与底盘
+│   └── hooke2/                       Hooke 传感器与底盘
+├── autoracer/                        任务编排、版本核对与报告
+├── scripts/                          构建和平台工具
+└── tests/                            产品验收
+
+AutoRacerSim/                         独立的本地 Git 仓库
+├── platforms/
+│   ├── carmaker/                     Plan 5、RC 与 PIX 实验适配
+│   └── carla/                        CARLA 传感器与车辆接口
+├── scripts/                          模拟器部署
+└── tests/                            模拟器验收
+```
+
+| 仓库与分支 | 负责内容 | 合入条件 |
+|---|---|---|
+| AutoRacer `main` | 稳定基线。保留原 Core、Platform、ROS 2 启动链和已验证的通用能力 | 从 `dev` 复验通过的版本快进。技术基线不等同于实车放行 |
+| AutoRacer `dev` | 通用功能集成。没有待集成改动时可与 `main` 指向同一提交 | 验证受影响的消费者、失效行为和两种平台构建 |
+| AutoRacer `experiment/tm99-racing` | 同一目录结构，保留 PIX 竞速赛线、在线估计、轮径校正与 LQT 反馈实验 | 只提取通过对照且已接入原角色接口的变更进入 `dev`，不整体合并实验栈 |
+| AutoRacerSim `main` | 模拟车辆、传感器、环境、试验和独立评分。仅用本地 Git | 对标准包、实验包、缺项包分别验证，不上传 GitHub |
+
+**原有驾驶入口**　RC 和 Hooke 保留各自的 Platform。标准天门山任务通过 Plan 5 复用 Hooke 的传感器归一化与 `autoracer_bringup/race.launch.py`，按原有 ROS 2 话题收发车辆状态和经过门控的命令。硬件驱动由模拟器替代。定位、规划、MPC/PID 控制和安全监督仍由原驾驶链负责。实车启动限制不变。PIX 只用于明确选择的实验，不能自动替代标准任务。
+
+**分支切换**　`snapshot/tm99-before-unification-20261224` 保存分仓前的历史，分仓后尚未分离算法的版本为 `d4965f2`。标准版继承该版本的 RC 适配器和既有室内避障升级，保持车辆任务和启动配置。实验版在同一 Core 的原位置增加研究模块和测试。切换分支后重新构建受影响的 ROS 2 包。各版独立导出与安装，不能复用另一版本的构建目录。启动期间固定使用一次校验的发行目录，切换安装只影响后续选择。
+
+**版本选择**　通过 Git 保存不同阶段的实现，沿用各角色所在目录，不另建第二套驾驶目录。安装时核验具体产品包和 Sim 发行清单，运行时不按分支名切换算法。复现实验记录产品提交、Sim 提交、两份摘要、配置和资产版本。对比时固定车辆、路线、工况和评分，分开报告使用不同驾驶链的结果。
+
+**本机存储**　桌面入口为 `/home/car/Desktop/AutoRacer` 和 `/home/car/Desktop/AutoRacerSim`。实际目录在 `/mnt/nvme/system_offload/home-car/` 下。桌面入口仅用于打开本仓。两仓不得通过入口互相导入源码。保持独立的 Git 历史、构建目录与派生证据。
+
 <a id="orchestration"></a>
 ### 任务编排与迁移边界
 
@@ -34,7 +70,7 @@
 
 **部署边界**　AutoRacer 是驾驶源码唯一维护位置。独立 Git 项目 AutoRacerSim 按 `platforms/carmaker`、`platforms/carla` 管理模拟器适配。两仓之间只传有摘要的显式发行包，车端构建、ROS 节点和离线复验不需要 Sim。Sim 按内容摘要创建隔离目录，运行时不解析同级源码仓。产品终端可以调用经绑定的独立安装。按[安装说明](README.md#sim-install)复建。大体积地图、场景和底盘标定单独供应。
 
-**竞速算法归属**　`autoracer_planning.racing` 负责赛线、可行走廊和速度包络，`course_geometry` 与 `speed_constraints` 负责路线修复及加减速、转向和加加速度约束，`autoracer_localization.initialization` 检查初始化观测，`autoracer_localization.online` 负责逐拍测量处理，`autoracer_localization/selection.hpp` 负责观测选择。`autoracer_control/feedback.hpp` 和 `tracking.hpp` 提供传感器反馈与轨迹跟踪。传感器闭环只向驾驶端提供测量、配置量和冻结路线，车辆真值由场景生成和独立评分使用。历史理想反馈诊断保留独立标识。移植组件不改变实车默认控制器和发车权限。给 RC、Hooke、仿真选择同一实现仍须按角色接口、目标硬件、失效保护逐项验收。
+**算法归属**　两种产品版本共享原有驾驶链、固定路线、通用几何与速度约束、初始化检查。实验分支额外维护 `autoracer_planning.racing`、`autoracer_localization.online`、观测选择及 `autoracer_control/feedback.hpp` 与 `tracking.hpp`。车身真值只用于模拟测量和独立评分。历史理想反馈诊断单独标记。不得将实验分支成绩直接作为正式驾驶链验收。
 
 **取舍**　原来同仓便于同步，代价是安装车端也需要仿真目录。分仓后要同时保存产品包与 Sim 发行摘要。变更涉及命令行、验证、部署和离线报告。回退时从 `a6d47d9` 单独检出原工程，不混配旧工具与新包，不清除实验记录。
 

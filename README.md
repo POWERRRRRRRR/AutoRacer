@@ -22,6 +22,7 @@
 
 | 我现在要做什么 | 从这里开始 |
 |---|---|
+| 查看两个仓库、分支职责和桌面路径 | [仓库结构](ARCHITECTURE.md#repositories) |
 | 看本轮做什么、谁验收、做到哪一步 | [路线图与当前任务](ROADMAP.md#now) |
 | 检查平台是否覆盖某项需求 | [设计评审标准与十二项能力](ROADMAP.md#coverage) |
 | 判断一个新功能放在哪里、允许依赖什么 | [架构边界](ARCHITECTURE.md#layers) |
@@ -96,7 +97,7 @@ cd ~/Desktop/AutoRacer
 |---|---|
 | 校园 RC | `./AutoRacer run rc-campus --dry-run` 检查[校园 RTK 与 NDT 融合定位](missions/rc-campus.json)，关闭避障 |
 | Hooke2 | 从首页 `N` 选车并核对转角限制。车辆端只接入需独立批准的反馈检查，整车驾驶未开放 |
-| 天门山 | `OPENBLAS_NUM_THREADS=1 ./AutoRacer sim pix reliability` 在 B1 做 CarMaker 闭环对照。本机用 `sim pix localization` 做分段试验，`sim pix sensor-replay` 回放原始录包。首页 S 可查看历史报告 |
+| 天门山实验分支 | `OPENBLAS_NUM_THREADS=1 ./AutoRacer sim pix reliability` 在 B1 做 CarMaker 闭环对照。本机用 `sim pix localization` 做分段试验，`sim pix sensor-replay` 回放原始录包。首页 S 可查看历史报告 |
 | 回放与研究 | `./AutoRacer run replay` 读取[封存记录](missions/replay.json)比较四组规划与控制策略。首页 `L` 进入实验。故障会话仅可做传统链诊断，未封存的会话拒绝回放 |
 | 安装与现场维护 | `./AutoRacer system --check` 离线核查安装、路线和仿真版本。设备检查及采集从 `./AutoRacer maintenance` 进入，须有现场授权 |
 | 核对 RC 会话 | `./AutoRacer session 会话编号` 核对计划、运行事件、停稳和清理。缺证据的旧会话标为 `legacy`，未封存标为 `unsealed`。只有完整成功返回 0 |
@@ -184,11 +185,13 @@ python3 -B -S -m tests.delivery
 
 实车运行和 `./AutoRacer verify` 不要求安装模拟器。仿真器按平台放在独立的 AutoRacerSim 项目。终端旧命令 `sim pix`、`sim indoor`、`sim stage` 只转发到已核对的 CarMaker 发行版，不查找相邻工作树。将尖括号变量替换为前一步输出，选择已有空间充足的本地目录和新文件名。
 
-1. AutoRacer 导出 `./AutoRacer export-runtime <绝对路径.zip>`，记下产品 SHA-256。
+先按[分支职责](ARCHITECTURE.md#repositories)选择版本。日常开发用 `dev`。标准版 `standard` 提供 RC 和 Hooke 原驾驶链。仅在研究 PIX 时切到 `experiment/tm99-racing`，导出 `tm99-racing`。两版分别安装，切换后核对绑定。切分支不会改变已安装的模拟器。已核验的安装可用 `./AutoRacerSim select <安装摘要>` 重新选中，再用 `./AutoRacerSim status` 查看。产品端另按第 3 步绑定同一安装，版本不符会拒绝启动。
+
+1. AutoRacer 导出 `./AutoRacer export-runtime <绝对路径.zip>`，记下产品类型和 SHA-256。
 2. AutoRacerSim 安装 `./AutoRacerSim install <绝对路径.zip> --sha256 <产品摘要>`。用 `./AutoRacerSim platforms` 列平台，用 `./AutoRacerSim carmaker verify` 核对 Plan 5 部署包。可用 `./AutoRacerSim carla check` 离线核查 CARLA 依赖。
 3. 需要使用原有终端或实验台时，回 AutoRacer 执行 `./AutoRacer sim bind <release绝对路径> --expect <安装摘要>`。绑定只保存本机版本选择。安装受控资产和构建所选环境后再运行仿真。源码变化后重新导出、安装和绑定。继续读取历史记录不需要重跑。
 
-数据独立导入。用 `./AutoRacerSim carmaker assets route --from-dir <数据根目录>` 准备路线对比，`rc` 准备四张 RC 地图及试验输入，`sensors` 包含路线、三维场景、定位图和传感器试验输入。后者可加 `--recordings <TM99/data 的绝对路径>` 只读挂接原始录包。省略 `--from-dir` 只检查已安装文件。只复制清单中的数据文件，不从数据根目录执行代码。RC 的 ROS 依赖和产品需在安装目录单独构建。
+数据独立导入。用 `./AutoRacerSim carmaker assets route --from-dir <数据根目录>` 准备路线对比，`rc` 准备四张 RC 地图及试验输入，仅实验版的 `sensors` 包含路线、三维场景、定位图和传感器试验输入。后者可加 `--recordings <TM99/data 的绝对路径>` 只读挂接原始录包。省略 `--from-dir` 只检查已安装文件。只复制清单中的数据文件，不从数据根目录执行代码。RC 的 ROS 依赖和产品需在安装目录单独构建。
 
 以下 PIX 和 RC 仿真命令中的相对数据与产物路径以所选安装目录为准。原产品 `dist/tm99` 保留历史材料。新包不自动包含这些记录、地图、原始传感器录包、授权、底盘标定、ROS 构建或 B1 已部署文件。
 
@@ -250,6 +253,8 @@ python3 -B -S -m tests.delivery
 ### 4090 上的天门山仿真
 
 #### PIX Hooke 车身试验
+
+本节所有 `sim pix` 命令只适用于 `experiment/tm99-racing` 和匹配的模拟器安装。标准天门山任务仍走 `missions/tm99.json`。
 
 `OPENBLAS_NUM_THREADS=1 ./AutoRacer sim pix prepare` 在本机检查路线、计时门和道路边界，默认按 60 km/h 准备。系统 Python 需要 NumPy、SciPy。外部输入在 `data/references/hooke/`，包括 `TM99-b450b1ad5fd98106/{course.csv,road_extents.csv,manifest.json}` 和[清华分支资料](ROADMAP.md#hooke-evidence)。60 档另需下文传感器闭环的冻结路线和 TM99-Track-v1.0 路面资产。路线模块（`AutoRacerSim/platforms/carmaker/pix_course.py`）核对摘要并按里程约束和刚体变换配准。清华文件仅提供平面轨迹和期望速度。不能用适配结果推断清华决赛轨迹和控制器表现。
 

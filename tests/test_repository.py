@@ -183,10 +183,54 @@ class SeparateSimulator(unittest.TestCase):
                            [node.module] if isinstance(node, ast.ImportFrom) and not node.level else [])
                 self.assertFalse(any((n or "").split(".")[0] in ("platforms", "simulation", "carla")
                                      for n in imports), name)
-        for path in ("autoracer_control/include/autoracer_control/feedback.hpp",
-                     "autoracer_localization/autoracer_localization/online.py",
-                     "autoracer_planning/autoracer_planning/racing.py"):
-            self.assertIn("src/core/" + path, FILES)
+        from autoracer import plan5
+        from tests.delivery import check_profile
+        check_profile(FILES)
+        standard = "src/core/autoracer_planning/autoracer_planning/fixed_course.py"
+        with self.assertRaisesRegex(Invalid, "standard"):
+            check_profile(set(FILES) - {standard})
+        for name in plan5.PIX_FILES:
+            self.assertEqual(name in FILES, plan5.PIX_EXPERIMENT)
+            with self.assertRaisesRegex(Invalid, "PIX"):
+                check_profile(set(FILES) ^ {name})
+
+    def test_pix_never_falls_back_to_a_previous_installation(self):
+        from autoracer import plan5, simulation
+        with patch.object(simulation, "installed") as installed, patch("subprocess.call") as execute:
+            if plan5.PIX_EXPERIMENT:
+                installed.return_value = ROOT
+                simulation.run_external(["pix", "prepare"])
+                execute.assert_called_once_with(simulation.external_command(ROOT, ["pix", "prepare"]), cwd=ROOT)
+            else:
+                with self.assertRaisesRegex(Invalid, "experiment/tm99-racing"):
+                    simulation.run_external(["pix", "prepare"])
+                installed.assert_not_called()
+                execute.assert_not_called()
+
+    def test_start_dispatches_only_the_installation_it_verified(self):
+        from autoracer import simulation, plan5
+        from autoracer.common import canonical
+        config = {key: values[0] for key, values in plan5.CHOICES.items()}
+        ticket = "1" * 32
+        with tempfile.TemporaryDirectory() as tmp:
+            roots = [Path(tmp) / name for name in ("checked", "changed")]
+            for root in roots:
+                (root / "autoracer").mkdir(parents=True)
+                (root / "platforms/carmaker").mkdir(parents=True)
+                (root / "autoracer/plan5.py").write_text(root.name)
+                (root / "platforms/carmaker/manager.py").write_text("manager")
+            reply = dict(ticket=ticket, config=config, launcher=plan5.BUNDLE)
+            with (patch.object(simulation, "installed", side_effect=roots) as resolve,
+                  patch.object(simulation, "SOCKET") as socket, patch("subprocess.run") as run):
+                socket.is_socket.return_value = True
+                run.side_effect = [
+                    subprocess.CompletedProcess([], 0, stdout=canonical(dict(launcher=plan5.BUNDLE, passed=True))),
+                    subprocess.CompletedProcess([], 0, stdout=canonical(reply)),
+                ]
+                self.assertEqual(simulation.request("start", ticket, config), reply)
+                self.assertEqual(run.call_args_list[0].kwargs["cwd"], roots[0])
+                self.assertTrue(run.call_args_list[1].kwargs["input"].startswith(b"checked\nmanager\n"))
+                resolve.assert_called_once_with()
 
     def test_installation_cannot_inject_or_replace_driver(self):
         from autoracer import simulation
@@ -201,7 +245,7 @@ class SeparateSimulator(unittest.TestCase):
                 files = {item.filename: archive.read(item) for item in archive.infolist()}
                 executables = {item.filename for item in archive.infolist() if item.external_attr >> 16 & 0o111}
             files.update({"platforms/carmaker/manager.py": b"# mock backend", "run.py": b"# mock CLI"})
-            record = canonical(dict(schema=1, product=digest(product),
+            record = canonical(dict(schema=1, profile=simulation.plan5.PROFILE, product=digest(product),
                                     files={k: [digest(v), k in executables] for k, v in files.items()}))
             sha = digest(record)
             root = folder / sha
@@ -213,7 +257,7 @@ class SeparateSimulator(unittest.TestCase):
             (root / "release.json").write_bytes(record)
             with patch.object(simulation, "BINDING", folder / "binding"), patch("subprocess.call") as run:
                 with self.assertRaises(Invalid):
-                    simulation.run_external(["pix", "bench"])
+                    simulation.run_external(["indoor"])
                 with self.assertRaises(Invalid):
                     simulation.bind(root, "0" * 64)
                 self.assertFalse(simulation.bind(root, sha)["execution_authorized"])
@@ -224,5 +268,5 @@ class SeparateSimulator(unittest.TestCase):
                 (root / "extra.py").unlink()
                 (root / "run.py").write_text("raise SystemExit(1)")
                 with self.assertRaises(Invalid):
-                    simulation.run_external(["pix", "bench"])
+                    simulation.run_external(["indoor"])
                 run.assert_not_called()

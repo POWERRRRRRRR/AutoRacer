@@ -54,6 +54,7 @@ def checked_release(binding, *, current=True):
         from io import BytesIO
         from zipfile import ZipFile
         from tests.delivery import snapshot
+        require(receipt.get("profile") == plan5.PROFILE, "仿真安装与当前产品类型不符")
         product = snapshot()
         require(receipt["product"] == digest(product), "本地源码与仿真安装不同，请重新导出并安装")
         with ZipFile(BytesIO(product)) as archive:
@@ -102,6 +103,8 @@ def external_command(root, args):
 
 def run_external(args):
     require(args and args[0] in ("pix", "indoor", "stage"), "未知模拟任务")
+    require(args[0] != "pix" or plan5.PIX_EXPERIMENT,
+            "PIX 仅适用于 experiment/tm99-racing 的产品包，请切换分支并绑定对应安装")
     root = installed()
     return subprocess.call(external_command(root, args), cwd=root)
 
@@ -111,11 +114,10 @@ def verify_local():
     result = subprocess.run(external_command(root, ["verify"]), cwd=root, capture_output=True, timeout=60)
     require(result.returncode == 0 and parse(result.stdout) == dict(launcher=plan5.BUNDLE, passed=True),
             "本地源码与仿真部署版本不同，请重新构建并验证部署")
+    return root
 
 
-def backend_code():
-    # Reconciliation must still work after a local source change.
-    root = installed(current=False)
+def backend_code(root):
     return (local(root, "autoracer/plan5.py").read_bytes() + b"\n"
             + local(root, "platforms/carmaker/manager.py").read_bytes())
 
@@ -125,12 +127,12 @@ def request(op, ticket="", config=None):
     require(isinstance(ticket, str) and (plan5.TICKET.fullmatch(ticket) if op not in ("status", "route")
                                          else ticket == ""), "invalid ticket")
     require(plan5.valid(config) if op == "start" else config is None, "invalid simulation")
-    if op == "start":
-        # Refuse to run an earlier deployment when local product sources changed.
-        verify_local()
+    # A concurrent bind must never swap code after verification. Reconciliation
+    # can still use an existing deployment after a local source change.
+    verified = verify_local() if op == "start" else None
     require(SOCKET.is_socket(), MESSAGE)
     # An absent master must never fall back to password prompts or another host.
-    code = backend_code()
+    code = backend_code(verified if op == "start" else installed(current=False))
     # Transport a JSON request, keeping all argument values outside the Python syntax.
     payload = canonical([op, ticket, config]).hex()
     call = f"\nprint(json.dumps(dispatch(*json.loads(bytes.fromhex('{payload}'))), allow_nan=False))\n"

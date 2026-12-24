@@ -7,7 +7,11 @@
 
 **怎样判断进展**　先解决影响安全完赛的故障，再验证同一版本能否稳定完赛，最后比较合格全程的用时。每轮交接写明要解决的具体问题、基线与候选、改善和退步、仍未通过的检查。保留失败和未启动记录。峰值速度、单段最快时间和局部测试通过数都不能代替全程成绩。
 
-**当前工作包 · 驾驶与仿真分仓**　用户指定先迁移竞速算法到 Core，再按平台拆出独立模拟项目。以 `a6d47d9` 为回退点，保留所有历史记录。范围为本地开发、安装和隔离测试。验收包括车端脱离 Sim 构建，Core 逐拍与路线回归，双方发行摘要核对，篡改与缺项拒绝，以及平台分开加载。复验见[安装步骤](README.md#sim-install)。不修改实车默认驾驶配置，不启动实车，不发布。历史条目中的同仓路径对应原快照。
+**当前工作包 · 用 Git 隔离竞速实验**　按[仓库结构](ARCHITECTURE.md#repositories)保留原 ROS 2 启动链，标准版本不带 PIX 专用算法，实验版保留全部竞速实现。Sim 仅用本地 Git，桌面入口指向 NVMe。输入为产品 `main b6d1857`、分仓前 `a6d47d9`、分仓后 `dev d4965f2` 和 Sim `4377b18`。先核对来源与依赖，分离两种产品版本，再复验原启动链、标准包、实验包与故障拒绝。保留历史及运行资产。本轮已允许两个仓库的本地提交、创建实验分支及验收后快进本地分支。不推送、不连接设备、不批准实车运行。
+
+**本机分支复验（2026-12-25）**　相对 `d4965f2` 保留两种底盘、启动与任务文件。用 `bash scripts/build_product.sh --rc`、`bash scripts/build_product.sh` 从空产品目录构建，按 `./AutoRacer verify rc`、`./AutoRacer verify full` 和 `./AutoRacer verify delivery` 核对。标准版 Plan 5 摘要前缀 `4546cb08`，实验版 `9ee91c0f`。补齐 419 个 RC 输入后，标准安装 51 项通过。实验安装 325 项通过、12 项可选测试跳过，Core 另有 Python 18 项和 C++ 3 项通过。`sim pix prepare --max-kmh 60` 四份速度表与 `prepare-series-s5bmmdjb` 完全一致。21,305 个采样点的 PP7 摘要前缀 `b7b5fbf7aa3d`。独立复核发现的启动中途重新绑定和缺少正式模块仍可激活已加拒绝测试。用 `python3 -B -S -m unittest tests.test_repository.SeparateSimulator` 和 Sim 的 `python3 -I -B -S tests/test_install.py` 复测。本机两仓证据在 `dist/branches-NDjjpoFa/`，实际安装及各项结果查 `versions.json`。未验证新 B1 构建、完整闭环、真实 CARLA 及实车。回退按[仓库结构](ARCHITECTURE.md#repositories)选对应提交与安装，保留原记录。
+
+**上一工作包 · 驾驶与仿真分仓**　用户指定先迁移竞速算法到 Core，再按平台拆出独立模拟项目。以 `a6d47d9` 为回退点，保留所有历史记录。范围为本地开发、安装和隔离测试。验收包括车端脱离 Sim 构建，Core 逐拍与路线回归，双方发行摘要核对，篡改与缺项拒绝，以及平台分开加载。复验见[安装步骤](README.md#sim-install)。不修改实车默认驾驶配置，不启动实车，不发布。历史条目中的同仓路径对应原快照。
 
 **分仓复验（2026-12-24）**　主流程为本地导出、独立安装、绑定及 `./AutoRacer sim pix prepare --max-kmh 60`。车端可不装 Sim。`./AutoRacer verify rc` 与 `./AutoRacer verify full` 整套通过，含终端和隔离 ROS 检查。后移入的逐拍接口、降采样、初始化检查和离线规划另做定向回归。用 5 条路线、2 种模式对照共 24,394 行轨迹，CSV 与旧工具一致。对照两次合计 89,427 帧的历史运行，辨识输出一致。对照 `dist/tm99/pix/prepare-series-s5bmmdjb`，四条路线速度表摘要一致。独立安装加载 21,305 点及上下山 PP7 后复得 `b7b5fbf7aa3d`。C++ 等价记录在 `dist/cpp-port-Vn9QQS2H/equivalence.json`，本机复验记录在 `dist/split-work/`。独立复核提出的部署、输入和 SDK 选择问题已加入分仓复验。批准范围为两个本地提交，Sim 只用本地 Git，无推送。下一步在具备环境时核验新部署与真实 CARLA。当前不代表两种模拟器和实车已用同一条 ROS 驾驶链完赛。
 

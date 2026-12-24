@@ -11,6 +11,7 @@ import sys
 import tempfile
 from zipfile import ZipFile, ZipInfo
 
+from autoracer import plan5
 from autoracer.source import implementation_files
 from autoracer.common import canonical, digest, local, require
 
@@ -31,7 +32,41 @@ CODE = sorted(PLATFORM + implementation_files())
 FILES = sorted(CODE + ["README.md", "ARCHITECTURE.md", "ROADMAP.md", "AGENTS.md", ".gitignore"])
 
 
+def check_profile(files):
+    present = set(files)
+    required = {
+        "AutoRacer",
+        "autoracer/plan5.py",
+        "autoracer/common.py",
+        "autoracer/simulation.py",
+        "autoracer/mission.py",
+        "src/core/autoracer_bringup/launch/race.launch.py",
+        "src/core/autoracer_planning/autoracer_planning/local_trajectory_planner.py",
+        "src/core/autoracer_planning/autoracer_planning/fixed_course_publisher.py",
+        "src/core/autoracer_safety/autoracer_safety/race_runtime_manager.py",
+        "src/core/autoracer_safety/autoracer_safety/race_contract.py",
+        "src/core/autoracer_safety/launch/race_safety.launch.py",
+        "src/platform/rc/autoracer_rc_bringup/launch/race.launch.py",
+        "src/platform/hooke2/autoracer_hooke2_bringup/launch/race.launch.py",
+        "src/core/autoracer_localization/autoracer_localization/initialization.py",
+        "src/core/autoracer_planning/autoracer_planning/course_geometry.py",
+        "src/core/autoracer_planning/autoracer_planning/speed_constraints.py",
+        "src/core/autoracer_planning/autoracer_planning/fixed_course.py",
+        "src/core/autoracer_control/launch/race_control.launch.py",
+        "src/core/autoracer_localization/launch/localization.launch.py",
+    }
+    require(required <= present, "incomplete standard driving modules")
+    experimental = set(plan5.PIX_FILES) | {
+        "src/core/autoracer_control/test/test_tracking.cpp",
+        "src/core/autoracer_localization/test/test_online.py",
+        "src/core/autoracer_planning/test/test_racing.py",
+    }
+    require(experimental <= present if plan5.PIX_EXPERIMENT else not experimental & present,
+            "inconsistent PIX experiment sources")
+
+
 def snapshot():
+    check_profile(FILES)
     data = BytesIO()
     with ZipFile(data, "w") as z:
         for name in FILES:

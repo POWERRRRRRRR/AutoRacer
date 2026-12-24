@@ -233,7 +233,8 @@ def main(argv=None):
             data = snapshot()
             with args.output.open("xb") as file:
                 file.write(data)
-            out = dict(artifact=str(args.output.resolve()), sha256=digest(data))
+            from .plan5 import PROFILE
+            out = dict(artifact=str(args.output.resolve()), sha256=digest(data), profile=PROFILE)
         elif args.command == "connect":
             from .simulation import connect
 
